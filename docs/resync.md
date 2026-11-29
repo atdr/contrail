@@ -76,8 +76,9 @@ it before collapsing.
 
 A row its own record calls off claims no identity in the same run, departed or
 not, so a same day rebooking on the same route gets a row of its own rather
-than being filed against the flight that never flew, whether it parses or not. A replacement first seen
-after departure prices to the route average, like any late discovery.
+than being filed against the flight that never flew, whether it parses or not.
+A replacement first seen after departure prices to the route average, like any
+late discovery.
 
 The reverse is deliberately not done: a departed cancelled row is **not
 restored** when its source lists it again uncancelled. A record that says
