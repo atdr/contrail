@@ -579,3 +579,176 @@ def test_typical_skips_an_unattributable_extra_entry():
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 90000
+
+
+# -- a flight or market TIM refuses outright (atdr/contrail#104) ----------
+
+
+def typical_for(body, bad_markets=()):
+    """TIM's route-average endpoint, modelled: one bad market rejects the batch."""
+    markets = body["markets"]
+    if any((m["origin"], m["destination"]) in bad_markets for m in markets):
+        raise http_error(400)
+    return {
+        "modelVersion": MODEL_VERSION,
+        "typicalFlightEmissions": [
+            {"market": m, "emissionsGramsPerPax": {"economy": 90000}} for m in markets
+        ],
+    }
+
+
+def refuse_400(body):
+    raise http_error(400)
+
+
+def test_a_flight_refused_by_both_endpoints_falls_to_the_route_average(capsys):
+    """The issue's first reproduction. A request that is malformed rather than
+    merely past is refused by the plain endpoint too, and that second 400 used
+    to abort the whole sync, losing every other flight's figure with it."""
+    post = mock_post(
+        {
+            "exact": lambda body: detailed_for(body, bad_numbers={102}),
+            "plain": refuse_400,
+            "typical": typical_for,
+        }
+    )
+    flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("secret-key").compute(flights, now=BEFORE_DEPARTURE)
+
+    assert results["tripit_ical:uid-1"].method == "exact"
+    refused = results["tripit_ical:uid-2"]
+    assert refused.method == "typical_route_average"
+    assert refused.grams_economy == 90000
+
+    urls = [url.rsplit(":", 1)[1] for url, _, _ in post.calls]
+    assert urls == [
+        "computeDetailedFlightEmissions",
+        "computeDetailedFlightEmissions",
+        "computeDetailedFlightEmissions",
+        "computeFlightEmissions",
+        "computeTypicalFlightEmissions",
+    ]
+    # Only the refused flight goes to the route average.
+    assert post.calls[-1][1] == {"markets": [{"origin": "CCC", "destination": "DDD"}]}
+
+    err = capsys.readouterr().err
+    assert "XX102 CCC-DDD 2026-03-04" in err
+    assert "XX101" not in err
+    assert "secret-key" not in err
+
+
+def test_a_flight_refused_everywhere_is_no_data(capsys):
+    post = mock_post({"exact": refuse_400, "plain": refuse_400, "typical": refuse_400})
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
+
+    assert results["tripit_ical:uid-1"].method == "no_data"
+    err = capsys.readouterr().err
+    assert "XX101 AAA-BBB 2026-03-04" in err
+    assert "AAA-BBB" in err.splitlines()[-1]  # the market is reported as well
+
+
+def test_a_refused_market_is_narrowed_down_rather_than_failing_the_batch(capsys):
+    """The issue's second reproduction: one market TIM refuses used to take
+    down the whole route-average batch of up to 200."""
+    post = mock_post(
+        {
+            "exact": detailed([]),
+            "typical": lambda body: typical_for(body, bad_markets={("CCC", "DDD")}),
+        }
+    )
+    flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD"), flight(3, "EEE", "FFF")]
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
+
+    assert results["tripit_ical:uid-1"].method == "typical_route_average"
+    assert results["tripit_ical:uid-1"].raw["request"] == {"origin": "AAA", "destination": "BBB"}
+    assert results["tripit_ical:uid-2"].method == "no_data"
+    assert results["tripit_ical:uid-3"].method == "typical_route_average"
+    assert results["tripit_ical:uid-3"].model_version == "3.0.0+20260814"
+    err = capsys.readouterr().err
+    assert "CCC-DDD" in err
+    assert "AAA-BBB" not in err and "EEE-FFF" not in err
+
+
+@pytest.mark.parametrize("status", [None, 403, 429, 500])
+def test_errors_other_than_a_400_from_the_plain_endpoint_still_raise(status):
+    def refuse(body):
+        raise http_error(status)
+
+    post = mock_post({"exact": refuse_400, "plain": refuse})
+    with patch("contrail.emissions.tim.requests.post", post), pytest.raises(requests.HTTPError):
+        TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
+
+
+@pytest.mark.parametrize("status", [None, 403, 429, 500])
+def test_errors_other_than_a_400_from_the_route_average_still_raise(status):
+    def refuse(body):
+        raise http_error(status)
+
+    post = mock_post({"exact": detailed([]), "typical": refuse})
+    flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
+    with patch("contrail.emissions.tim.requests.post", post), pytest.raises(requests.HTTPError):
+        TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
+    assert len(post.calls) == 2  # one exact, one typical: raised, not split
+
+
+def test_a_carrier_that_is_not_an_iata_code_skips_only_the_exact_call(capsys):
+    """flighty_csv keeps the ICAO code of an airline it cannot resolve. TIM
+    takes a two character IATA designator, and the route average needs no
+    carrier at all."""
+    unresolved = FlightRecord(
+        source="flighty_csv",
+        source_id="f-1",
+        flight_date=date(2026, 3, 4),
+        carrier_code="ZZQ",
+        flight_number="12",
+        origin="AAA",
+        destination="BBB",
+    )
+    post = mock_post({"exact": detailed([]), "typical": typical_for})
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("key").compute(
+            [unresolved, flight(2, "CCC", "DDD")], now=BEFORE_DEPARTURE
+        )
+
+    exact_bodies = [body for url, body, _ in post.calls if "Detailed" in url]
+    assert [f["operatingCarrierCode"] for b in exact_bodies for f in b["flights"]] == ["XX"]
+    assert results["flighty_csv:f-1"].method == "typical_route_average"
+    assert "ZZQ12 AAA-BBB 2026-03-04" in capsys.readouterr().err
+
+
+def test_an_airport_that_is_not_an_iata_code_is_never_sent(capsys):
+    """openflights_csv records an airport with no IATA code under its four
+    letter ICAO code. Neither endpoint takes one, so the flight is not asked
+    about at all and is recorded as having no data, to be filled in by hand."""
+    icao_airports = FlightRecord(
+        source="openflights_csv",
+        source_id="2026-03-04-EGLK-LFAT",
+        flight_date=date(2026, 3, 4),
+        carrier_code="XX",
+        flight_number="7",
+        origin="EGLK",
+        destination="LFAT",
+    )
+    post = mock_post({"exact": detailed([]), "typical": typical_for})
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("key").compute(
+            [icao_airports, flight(2, "CCC", "DDD")], now=BEFORE_DEPARTURE
+        )
+
+    assert "EGLK" not in str([body for _, body, _ in post.calls])
+    assert results["openflights_csv:2026-03-04-EGLK-LFAT"].method == "no_data"
+    assert results["tripit_ical:uid-2"].method == "typical_route_average"
+    assert "XX7 EGLK-LFAT 2026-03-04" in capsys.readouterr().err
+
+
+def test_lower_case_codes_are_still_asked_about():
+    """TripIt's FROM_TO_RE is case-insensitive, so a code can arrive lower case."""
+    post = mock_post({"exact": detailed([detailed_entry()])})
+    with patch("contrail.emissions.tim.requests.post", post):
+        results = TIMEmissionsProvider("key").compute(
+            [flight(1, "aaa", "bbb")], now=BEFORE_DEPARTURE
+        )
+    assert results["tripit_ical:uid-1"].method == "exact"
