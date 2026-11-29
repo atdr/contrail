@@ -54,8 +54,8 @@ route average, as any late discovery does, and keeps anything typed into it by
 hand. A row whose figures were filled in by hand, the README's repair for an
 unparsed row, is not repriced, and neither is one whose flight another row
 already counts (a second source's priced row beside this one's placeholder):
-that would be two figures for one flight. Nothing else in this module touches a departed
-flight.
+that would be two figures for one flight. Nothing else in this module touches
+a departed flight.
 
 It is safe because it isn't what the freeze protects against. The freeze exists
 for two reasons — absence from a feed is ambiguous for a past flight, and TIM
