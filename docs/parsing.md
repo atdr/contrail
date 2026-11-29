@@ -188,6 +188,15 @@ departure that changed between two exports is two keys, reported as two flights
 of one source on one route; removing the older export is the remedy, since each
 export is the whole history.
 
+The numbers are ordinal, as OpenFlights' are, and share their one limit: a
+flight added later on the same date and route with an _earlier_ departure than
+one already stored takes the earlier number, so the stored flight's key moves to
+`#2`. The next sync then finds the new flight under the stored flight's key and
+adds the stored flight again under the new one. It takes two flights on one
+route and day, at least one of them without a stable id, entered at different
+times. No stored ownership of a number is kept, in either importer; correcting
+it means deleting the duplicated row by hand.
+
 Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,
 written by earlier releases) are rewritten to the new key as the log is loaded
 (`flighty_csv.migrate_fallback_keys`), along with any `also_seen_as` link to

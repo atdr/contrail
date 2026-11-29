@@ -52,7 +52,9 @@ source keys a row stably: a TripIt UID, an OpenFlights date and route, a Flighty
 row with no ID. The freeze protects figures and the row has none; it takes the
 route average, as any late discovery does, and keeps anything typed into it by
 hand. A row whose figures were filled in by hand, the README's repair for an
-unparsed row, is not repriced. Nothing else in this module touches a departed
+unparsed row, is not repriced, and neither is one whose flight another row
+already counts (a second source's priced row beside this one's placeholder):
+that would be two figures for one flight. Nothing else in this module touches a departed
 flight.
 
 It is safe because it isn't what the freeze protects against. The freeze exists

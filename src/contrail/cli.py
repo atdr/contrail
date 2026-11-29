@@ -460,10 +460,23 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
             plan.updates.append((row, flight, changed))
             if resync.restored(row) and not flight.cancelled:
                 plan.restorations.append(row)
-        elif resync.upgradable(row):
+        elif resync.upgradable(row) and not (
+            flight.identity
+            and _stored_owner(
+                by_identity.get(flight.identity, []),
+                flight,
+                members[key],
+                feed_evidence,
+                claimed,
+                [],
+            )
+        ):
             # Departed, but it never had a figure to freeze: the source could
             # not be parsed when the row was written, and now can. Priced once,
             # a route average for a departed flight, and frozen from then on.
+            # Not when another row already counts the flight, as one source's
+            # priced row beside another's placeholder may: that would be a
+            # second figure for one flight, so the placeholder stays as it is.
             plan.updates.append((row, flight, resync.differences(row, flight)))
             plan.upgrades.append(row)
         else:
