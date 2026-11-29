@@ -1450,6 +1450,26 @@ def test_an_open_row_the_feed_cancels_absorbs_no_unparsed_event():
     assert plan.new_unparsed == [event]
 
 
+def test_a_departed_row_its_source_cancels_absorbs_no_unparsed_event():
+    """The departed counterpart (atdr/contrail#106): a row its own source calls
+    off after departure is about to be cancelled, so another source's unparsed
+    same day rebooking gets a row of its own rather than a link to it."""
+    day = date(2026, 8, 10)
+    called_off = replace(record(source_id="stored", cancelled=True), flight_date=day)
+    event = unparsed_event(flight_date=day)
+
+    plan = reconcile(
+        [stored(source="tripit_ical", flight_date=day.isoformat())],
+        [called_off],
+        [event],
+        FROZEN_NOW,
+    )
+
+    assert [r["source_id"] for r in plan.stated_cancellations] == ["stored"]
+    assert plan.new_unparsed == [event]
+    assert plan.unparsed_links == []
+
+
 def write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
