@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.1](https://github.com/atdr/contrail/compare/v0.9.0...v0.9.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **emissions:** skip a flight or market TIM refuses, not the sync ([#120](https://github.com/atdr/contrail/issues/120)) ([30827a3](https://github.com/atdr/contrail/commit/30827a3001889d52ace5c4c360a46489a6802504))
+* retry transient TIM and feed failures before giving up ([#121](https://github.com/atdr/contrail/issues/121)) ([a75745b](https://github.com/atdr/contrail/commit/a75745ba9e08e2169c1f907167dc0d1f3d8bab39))
+
+
+### Documentation
+
+* **contrail-gh:** describe how the template switches Passport format ([#117](https://github.com/atdr/contrail/issues/117)) ([625fa14](https://github.com/atdr/contrail/commit/625fa14f290f9d2d8fc536b73d69f9fa729ca2b1))
+
 ## [0.9.0](https://github.com/atdr/contrail/compare/v0.8.1...v0.9.0) (2026-11-17)
 
 
