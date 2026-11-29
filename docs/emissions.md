@@ -22,6 +22,25 @@ it bisects to find the offender, dropping only that one flight to the plain
 endpoint. Falling a whole batch back would lose the provenance for every good
 flight in it, and provenance cannot be re-fetched later.
 
+## A flight or market TIM refuses outright
+
+A request that is malformed rather than merely past is refused by the plain
+endpoint as well. That flight then gets no exact figure and falls to the route
+average like any other unpriced flight. `computeTypicalFlightEmissions` is
+narrowed the same way: a 400 splits the batch until the one market at fault is
+found, and its flights are recorded as `no_data`. Either refusal is named on
+stderr (carrier and number, route, date) so the row can be fixed at its source.
+Only a 400 is narrowed. Any other error still fails the sync, because it says
+nothing about which entry is at fault.
+
+Before any of that, a code TIM cannot take is never sent. A flight whose
+airport is not a three letter IATA code (OpenFlights records an airport that has
+none under its four letter ICAO code) is not asked about at all and is recorded
+as `no_data`, to be filled in by hand. A flight whose operating carrier is not a
+two character IATA designator (Flighty keeps the ICAO code of an airline the
+bundled table cannot resolve) skips only the exact call, since the route average
+needs no carrier. Both are named on stderr too.
+
 ## Does timing a call help? Probably not, but it isn't settled
 
 Responses carry a dataset stamp in `model_version` — the `+dated` suffix of

@@ -18,6 +18,8 @@ the route average instead.
 from __future__ import annotations
 
 import json
+import re
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
@@ -28,6 +30,52 @@ from contrail.models import EmissionsResult, FlightRecord
 TIM_BASE_URL = "https://travelimpactmodel.googleapis.com/v1"
 BATCH_SIZE = 200  # flights per TIM API request
 REQUEST_TIMEOUT = 30
+
+# The shapes TIM takes. Anything else is not worth a request: a whole batch is
+# refused over one bad entry, and an importer can hand over a code of another
+# shape (an ICAO airport from OpenFlights, an unresolved ICAO airline from
+# Flighty) because the source had nothing better.
+_IATA_AIRPORT_RE = re.compile(r"[A-Z]{3}")
+_IATA_CARRIER_RE = re.compile(r"[A-Z0-9]{2}")
+
+
+def _iata_airports(flight: FlightRecord) -> bool:
+    return all(
+        _IATA_AIRPORT_RE.fullmatch((code or "").upper())
+        for code in (flight.origin, flight.destination)
+    )
+
+
+def _iata_carrier(flight: FlightRecord) -> bool:
+    return bool(_IATA_CARRIER_RE.fullmatch((flight.pricing_carrier_code or "").upper()))
+
+
+def _describe_request(request: dict) -> str:
+    """``BA16 SYD-SIN 2026-09-15``: enough to find the row, and nothing secret."""
+    departure = request.get("departureDate") or {}
+    day = "{:04d}-{:02d}-{:02d}".format(*(departure.get(k) or 0 for k in ("year", "month", "day")))
+    return (
+        f"{request.get('operatingCarrierCode')}{request.get('flightNumber')} "
+        f"{request.get('origin')}-{request.get('destination')} {day}"
+    )
+
+
+def _describe_flight(flight: FlightRecord) -> str:
+    return (
+        f"{flight.pricing_carrier_code}{flight.pricing_flight_number} "
+        f"{flight.origin}-{flight.destination} {flight.flight_date.isoformat()}"
+    )
+
+
+def _report(message: str) -> None:
+    # stderr, never stdout: stdout is the sync report, which contrail-gh
+    # commits around and the bug report template asks people to paste.
+    print(message, file=sys.stderr)
+
+
+def _is_refusal(exc: requests.HTTPError) -> bool:
+    """A 400: TIM refusing what it was asked, rather than failing to answer."""
+    return exc.response is not None and exc.response.status_code == 400
 
 
 def _format_model_version(version: dict | None) -> str:
@@ -142,11 +190,27 @@ class TIMEmissionsProvider:
         # So never ask about a flight that has already gone. The caller passes
         # its own clock so one sync never disagrees with itself about "now".
         now = now or datetime.now(UTC)
-        upcoming = [f for f in flights if not f.has_departed(now)]
+        askable = [f for f in flights if _iata_airports(f)]
+        for f in flights:
+            if not _iata_airports(f):
+                _report(
+                    f"  TIM not asked about {_describe_flight(f)}: "
+                    "an airport code is not a three letter IATA code. Fill its "
+                    "emissions in by hand."
+                )
+        upcoming = [f for f in askable if not f.has_departed(now)]
+        exact_ready = [f for f in upcoming if _iata_carrier(f)]
+        for f in upcoming:
+            if not _iata_carrier(f):
+                _report(
+                    f"  No exact figure asked for {_describe_flight(f)}: "
+                    "the airline code is not a two character IATA code. Asking for the "
+                    "route average instead."
+                )
 
-        exact = self._compute_exact(upcoming) if upcoming else {}
+        exact = self._compute_exact(exact_ready) if exact_ready else {}
 
-        needs_fallback = [f for f in flights if not _grams_of(exact.get(f.key))]
+        needs_fallback = [f for f in askable if not _grams_of(exact.get(f.key))]
         typical = self._compute_typical(needs_fallback) if needs_fallback else {}
 
         results: dict[str, EmissionsResult] = {}
@@ -203,12 +267,10 @@ class TIMEmissionsProvider:
         try:
             return self._post("computeDetailedFlightEmissions", {"flights": requests_body})
         except requests.HTTPError as exc:
-            if exc.response is None or exc.response.status_code != 400:
+            if not _is_refusal(exc):
                 raise
             if len(requests_body) == 1:
-                return _as_detailed(
-                    self._post("computeFlightEmissions", {"flights": requests_body})
-                )
+                return self._post_plain(requests_body)
 
         half = len(requests_body) // 2
         left = self._post_detailed(requests_body[:half])
@@ -220,6 +282,24 @@ class TIMEmissionsProvider:
                 + right.get("flightsWithDetailedEmissions", [])
             ),
         }
+
+    def _post_plain(self, requests_body: list[dict]) -> dict:
+        """The plain endpoint, for the one flight the detailed one refused.
+
+        Written for a past date, which the plain endpoint answers with an empty
+        result. A request that is malformed rather than merely past is refused
+        here too. That flight then gets no entry, and falls to the route average
+        or ``no_data`` like any other unpriced flight, rather than failing the
+        sync and losing every other flight's figure with it.
+        """
+        try:
+            return _as_detailed(self._post("computeFlightEmissions", {"flights": requests_body}))
+        except requests.HTTPError as exc:
+            if not _is_refusal(exc):
+                raise
+        for request in requests_body:
+            _report(f"  TIM refused to price {_describe_request(request)}; check the source.")
+        return {"modelVersion": None, "flightsWithDetailedEmissions": []}
 
     def _request_for(self, flight: FlightRecord) -> dict:
         return {
@@ -283,34 +363,66 @@ class TIMEmissionsProvider:
         results: dict[str, dict] = {}
 
         # Dedup markets to minimize calls: many flights often share one route.
-        market_to_keys: dict[tuple[str, str], list[str]] = {}
+        market_to_flights: dict[tuple[str, str], list[FlightRecord]] = {}
         for f in flights:
-            market_to_keys.setdefault((f.origin, f.destination), []).append(f.key)
+            market_to_flights.setdefault((f.origin, f.destination), []).append(f)
 
-        markets = list(market_to_keys)
+        markets = list(market_to_flights)
+        refused: list[tuple[str, str]] = []
         for i in range(0, len(markets), BATCH_SIZE):
-            chunk = markets[i : i + BATCH_SIZE]
-            body = {"markets": [{"origin": o, "destination": d} for o, d in chunk]}
-            data = self._post("computeTypicalFlightEmissions", body)
-            model_version = _format_model_version(data.get("modelVersion"))
-            entries = data.get("typicalFlightEmissions", [])
-            for position, entry in enumerate(entries):
-                # The response echoes the market back. Trust that over position:
-                # matching positionally would attribute one route's emissions to
-                # a different flight if the API ever reordered or dropped an entry.
-                echoed = entry.get("market") or {}
-                market = (echoed.get("origin"), echoed.get("destination"))
-                if market not in market_to_keys:
-                    if position >= len(chunk):
-                        continue
-                    market = chunk[position]
-                for key in market_to_keys[market]:
+            for market, entry in self._post_typical(markets[i : i + BATCH_SIZE], refused).items():
+                for key in (f.key for f in market_to_flights[market]):
                     # There is no detailed variant of this endpoint, so a
                     # route-average row gets the figures and the dataset version
                     # and nothing more.
                     results[key] = {
                         **entry,
-                        "modelVersion": model_version,
                         "request": {"origin": market[0], "destination": market[1]},
                     }
+        # Name every flight on a refused route, not only the route: several
+        # flights can share one, and each is a row someone has to find.
+        for market in refused:
+            for f in market_to_flights[market]:
+                _report(f"  TIM refused the route average for {_describe_flight(f)}.")
         return results
+
+    def _post_typical(
+        self, chunk: list[tuple[str, str]], refused: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], dict]:
+        """The route-average endpoint, narrowing in on any market it refuses.
+
+        Like the detailed endpoint, one bad entry is enough for TIM to refuse
+        the whole batch. Split and retry, and the single market at fault gets no
+        entry, so its flights are recorded as ``no_data``. Each such market is
+        appended to ``refused``, for the caller to report flight by flight.
+        """
+        body = {"markets": [{"origin": o, "destination": d} for o, d in chunk]}
+        try:
+            data = self._post("computeTypicalFlightEmissions", body)
+        except requests.HTTPError as exc:
+            if not _is_refusal(exc):
+                raise
+            if len(chunk) == 1:
+                refused.append(chunk[0])
+                return {}
+            half = len(chunk) // 2
+            return {
+                **self._post_typical(chunk[:half], refused),
+                **self._post_typical(chunk[half:], refused),
+            }
+
+        model_version = _format_model_version(data.get("modelVersion"))
+        asked = set(chunk)
+        found: dict[tuple[str, str], dict] = {}
+        for position, entry in enumerate(data.get("typicalFlightEmissions", [])):
+            # The response echoes the market back. Trust that over position:
+            # matching positionally would attribute one route's emissions to
+            # a different flight if the API ever reordered or dropped an entry.
+            echoed = entry.get("market") or {}
+            market = (echoed.get("origin"), echoed.get("destination"))
+            if market not in asked:
+                if position >= len(chunk):
+                    continue
+                market = chunk[position]
+            found[market] = {**entry, "modelVersion": model_version}
+        return found
