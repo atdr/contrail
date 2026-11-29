@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 import requests
 
+from contrail import net
 from contrail.models import EmissionsResult, FlightRecord
 
 TIM_BASE_URL = "https://travelimpactmodel.googleapis.com/v1"
@@ -245,7 +246,8 @@ class TIMEmissionsProvider:
         # cron output to a log file — a query-string key would end up written
         # there in plaintext on any 403 or quota error.
         url = f"{self.base_url}/flights:{endpoint}"
-        resp = requests.post(
+        # Retried on a transient failure, never on a 400: see contrail.net.
+        resp = net.post(
             url,
             json=body,
             headers={"x-goog-api-key": self.api_key},

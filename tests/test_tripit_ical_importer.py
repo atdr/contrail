@@ -147,7 +147,7 @@ def test_fetch_reads_http_with_a_timeout(monkeypatch):
     before their response body reaches the calendar parser."""
     response = Mock(content=b"calendar")
     get = Mock(return_value=response)
-    monkeypatch.setattr("contrail.importers.tripit_ical.requests.get", get)
+    monkeypatch.setattr("contrail.net.get", get)
 
     assert fetch_ical("https://example.invalid/feed.ics") == b"calendar"
     get.assert_called_once_with("https://example.invalid/feed.ics", timeout=30)

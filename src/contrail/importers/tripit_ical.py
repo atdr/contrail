@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import requests
 from icalendar import Calendar
 
+from contrail import net
 from contrail.airlines import AirlineResolver
 from contrail.airports import arrival_datetime, departure_date, departure_datetime
 from contrail.models import FlightRecord, UnparsedEvent
@@ -140,7 +141,8 @@ def fetch_ical(url_or_path: str) -> bytes:
     """
     if _looks_like_url(url_or_path):
         try:
-            resp = requests.get(url_or_path, timeout=FETCH_TIMEOUT)
+            # Retried on a transient failure: see contrail.net.
+            resp = net.get(url_or_path, timeout=FETCH_TIMEOUT)
             resp.raise_for_status()
         except requests.RequestException as exc:
             raise RedactedRequestError(

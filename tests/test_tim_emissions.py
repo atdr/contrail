@@ -184,7 +184,7 @@ def test_requires_an_api_key():
 
 def test_exact_result_is_used_when_available():
     post = mock_post({"exact": detailed([detailed_entry()])})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     result = results["tripit_ical:uid-1"]
@@ -199,7 +199,7 @@ def test_the_detail_worth_keeping_is_captured():
     """TIM will not price a departed flight again, so whatever is taken now is
     all there will ever be."""
     post = mock_post({"exact": detailed([detailed_entry(distance=9826)])})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         result = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)[
             "tripit_ical:uid-1"
         ]
@@ -224,7 +224,7 @@ def test_results_are_matched_on_the_echoed_flight_identity():
     )
     post = mock_post({"exact": payload})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 90000  # AAA->BBB
@@ -234,7 +234,7 @@ def test_results_are_matched_on_the_echoed_flight_identity():
 def test_falls_back_to_typical_when_the_flight_already_departed():
     """An empty exact result means TIM has no data for it."""
     post = mock_post({"exact": detailed([detailed_entry(grams=None)]), "typical": TYPICAL_PAYLOAD})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     result = results["tripit_ical:uid-1"]
@@ -251,7 +251,7 @@ def test_typical_fallback_dedups_markets():
     empty = detailed([detailed_entry(grams=None) for _ in range(3)])
     post = mock_post({"exact": empty, "typical": TYPICAL_PAYLOAD})
     flights = [flight(1), flight(2), flight(3)]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     _, typical_body, _ = post.calls[1]
@@ -267,7 +267,7 @@ def test_no_data_when_neither_endpoint_has_a_number():
             "typical": {"modelVersion": MODEL_VERSION, "typicalFlightEmissions": [{}]},
         }
     )
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].method == "no_data"
@@ -279,7 +279,7 @@ def test_requests_are_batched():
     # One entry per flight, each echoing that flight's own identifiers.
     payload = detailed([detailed_entry(number=100 + i) for i in range(count)])
     post = mock_post({"exact": payload})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(
             [flight(i) for i in range(count)], now=BEFORE_DEPARTURE
         )
@@ -292,14 +292,14 @@ def test_requests_are_batched():
 
 def test_empty_input_makes_no_requests():
     post = mock_post({})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         assert TIMEmissionsProvider("key").compute([]) == {}
     assert post.calls == []
 
 
 def test_flight_number_is_sent_as_an_integer():
     post = mock_post({"exact": detailed([detailed_entry()])})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     sent = post.calls[0][1]["flights"][0]
@@ -312,7 +312,7 @@ def test_api_key_is_sent_as_a_header_never_in_the_url():
     """A key in the query string leaks into every HTTPError message, and cron
     setups routinely redirect stderr to a log file."""
     post = mock_post({"exact": detailed([detailed_entry()])})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         TIMEmissionsProvider("SUPERSECRET").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     url, _, headers = post.calls[0]
@@ -360,7 +360,7 @@ def test_a_partial_identity_mismatch_never_borrows_another_flights_entry():
     )
     post = mock_post({"exact": payload, "typical": TYPICAL_PAYLOAD})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     # CCC->DDD matched by identity and keeps its own figure...
@@ -374,7 +374,7 @@ def test_departed_flights_never_reach_the_detailed_endpoint():
     where the plain endpoint merely returns nothing."""
     post = mock_post({"typical": TYPICAL_PAYLOAD})
     after = datetime(2026, 6, 1, tzinfo=UTC)  # fixture flights are in March
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=after)
 
     assert [c[0] for c in post.calls] == [
@@ -397,7 +397,7 @@ def test_a_rejected_batch_is_split_rather_than_abandoned():
         }
     )
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     good = results["tripit_ical:uid-1"]
@@ -426,7 +426,7 @@ def test_only_the_flight_at_fault_loses_its_provenance():
         {"exact": lambda body: detailed_for(body, bad_numbers={102}), "plain": plain_for}
     )
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     bad = results["tripit_ical:uid-2"]
@@ -441,7 +441,7 @@ def test_a_single_bad_flight_goes_straight_to_the_plain_endpoint():
     post = mock_post(
         {"exact": lambda body: detailed_for(body, bad_numbers={101}), "plain": plain_for}
     )
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 100000
@@ -460,7 +460,7 @@ def test_errors_other_than_a_400_are_not_narrowed_down(status):
 
     post = mock_post({"exact": refuse})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post), pytest.raises(requests.HTTPError):
+    with patch("contrail.net.post", post), pytest.raises(requests.HTTPError):
         TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert len(post.calls) == 1  # raised, not split
@@ -475,7 +475,7 @@ def test_a_split_keeps_whichever_half_states_a_model_version():
 
     post = mock_post({"exact": answer})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].model_version == "3.0.0+20260814"
@@ -532,7 +532,7 @@ def test_position_is_used_only_when_identity_tells_us_nothing():
         [detailed_entry(origin="EEE", destination="FFF", number=999, grams={"economy": 90000})]
     )
     post = mock_post({"exact": payload})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 90000
@@ -557,7 +557,7 @@ def test_typical_trusts_the_echoed_market_over_position():
     }
     post = mock_post({"exact": detailed([]), "typical": payload})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 90000  # AAA->BBB
@@ -575,7 +575,7 @@ def test_typical_skips_an_unattributable_extra_entry():
         ],
     }
     post = mock_post({"exact": detailed([]), "typical": payload})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].grams_economy == 90000
@@ -613,7 +613,7 @@ def test_a_flight_refused_by_both_endpoints_falls_to_the_route_average(capsys):
         }
     )
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("secret-key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].method == "exact"
@@ -640,7 +640,7 @@ def test_a_flight_refused_by_both_endpoints_falls_to_the_route_average(capsys):
 
 def test_a_flight_refused_everywhere_is_no_data(capsys):
     post = mock_post({"exact": refuse_400, "plain": refuse_400, "typical": refuse_400})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].method == "no_data"
@@ -665,7 +665,7 @@ def test_a_refused_market_is_narrowed_down_rather_than_failing_the_batch(capsys)
         flight(3, "EEE", "FFF"),
         flight(4, "CCC", "DDD"),
     ]
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
     assert results["tripit_ical:uid-1"].method == "typical_route_average"
@@ -687,7 +687,7 @@ def test_errors_other_than_a_400_from_the_plain_endpoint_still_raise(status):
         raise http_error(status)
 
     post = mock_post({"exact": refuse_400, "plain": refuse})
-    with patch("contrail.emissions.tim.requests.post", post), pytest.raises(requests.HTTPError):
+    with patch("contrail.net.post", post), pytest.raises(requests.HTTPError):
         TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
 
 
@@ -698,7 +698,7 @@ def test_errors_other_than_a_400_from_the_route_average_still_raise(status):
 
     post = mock_post({"exact": detailed([]), "typical": refuse})
     flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD")]
-    with patch("contrail.emissions.tim.requests.post", post), pytest.raises(requests.HTTPError):
+    with patch("contrail.net.post", post), pytest.raises(requests.HTTPError):
         TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
     assert len(post.calls) == 2  # one exact, one typical: raised, not split
 
@@ -717,7 +717,7 @@ def test_a_carrier_that_is_not_an_iata_code_skips_only_the_exact_call(capsys):
         destination="BBB",
     )
     post = mock_post({"exact": detailed([]), "typical": typical_for})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(
             [unresolved, flight(2, "CCC", "DDD")], now=BEFORE_DEPARTURE
         )
@@ -742,7 +742,7 @@ def test_an_airport_that_is_not_an_iata_code_is_never_sent(capsys):
         destination="LFAT",
     )
     post = mock_post({"exact": detailed([]), "typical": typical_for})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(
             [icao_airports, flight(2, "CCC", "DDD")], now=BEFORE_DEPARTURE
         )
@@ -756,7 +756,7 @@ def test_an_airport_that_is_not_an_iata_code_is_never_sent(capsys):
 def test_lower_case_codes_are_still_asked_about():
     """TripIt's FROM_TO_RE is case-insensitive, so a code can arrive lower case."""
     post = mock_post({"exact": detailed([detailed_entry()])})
-    with patch("contrail.emissions.tim.requests.post", post):
+    with patch("contrail.net.post", post):
         results = TIMEmissionsProvider("key").compute(
             [flight(1, "aaa", "bbb")], now=BEFORE_DEPARTURE
         )
