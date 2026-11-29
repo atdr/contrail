@@ -78,7 +78,7 @@ def test_a_failed_feed_fetch_does_not_carry_the_url(monkeypatch, make):
     def get(url, timeout):
         raise make()
 
-    monkeypatch.setattr("contrail.importers.tripit_ical.requests.get", get)
+    monkeypatch.setattr("contrail.net.get", get)
     with pytest.raises(RedactedRequestError) as info:
         fetch_ical(FEED)
 
@@ -94,9 +94,7 @@ def test_a_non_2xx_status_is_redacted_too(monkeypatch):
     response.status_code = 403
     response.reason = "Forbidden"
     response.url = FEED
-    monkeypatch.setattr(
-        "contrail.importers.tripit_ical.requests.get", lambda url, timeout: response
-    )
+    monkeypatch.setattr("contrail.net.get", lambda url, timeout: response)
     with pytest.raises(RedactedRequestError, match=r"403 Forbidden\) from https://www"):
         fetch_ical(FEED)
 
@@ -112,7 +110,7 @@ def test_sync_never_prints_the_feed_url(tmp_path, monkeypatch, capsys, make):
     monkeypatch.setenv("TRIPIT_ICAL_URL", FEED)
     monkeypatch.setenv("TIM_API_KEY", "not-a-real-key")
     monkeypatch.delenv("FLIGHTY_CSV_PATH", raising=False)
-    monkeypatch.setattr("contrail.importers.tripit_ical.requests.get", get)
+    monkeypatch.setattr("contrail.net.get", get)
 
     assert main(["sync", "--dry-run"]) == 1
     out, err = capsys.readouterr()

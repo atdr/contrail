@@ -41,6 +41,21 @@ two character IATA designator (Flighty keeps the ICAO code of an airline the
 bundled table cannot resolve) skips only the exact call, since the route average
 needs no carrier. Both are named on stderr too.
 
+## Transient failures are retried
+
+A 429, a 500, 502, 503 or 504, a dropped connection or a read timeout is retried
+before the sync gives up, for all three TIM endpoints and the TripIt feed alike
+(`contrail.net`). Four attempts in all: the second straight away, then after 4
+and 8 seconds, or after whatever `Retry-After` asks for, capped at 20 seconds,
+so the waiting stays within a minute. A 400 is never retried, since it is TIM
+refusing an entry, handled above. A connection that drops while the answer is
+being read is retried too, from the same three retries rather than a fresh set,
+and so is each hop of a redirected feed. A POST answered with a redirect is not
+followed, so the API key is never sent anywhere TIM did not ask to be called.
+When the attempts run out the sync fails as it always did, naming the last
+status. This matters more here than for most tools:
+the last sync before a departure is the last chance at an exact figure.
+
 ## Does timing a call help? Probably not, but it isn't settled
 
 Responses carry a dataset stamp in `model_version` — the `+dated` suffix of
