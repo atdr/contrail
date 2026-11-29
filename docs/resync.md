@@ -105,7 +105,9 @@ on positive evidence (`resync.same_flight()`):
    other's or to its operating number.
 
 Failing both they stay two rows, and the run says so (`TWICE?` in a dry run) on
-the run that adds them. Keeping a pair apart wrongly leaves two visible rows;
+the run that adds them. If they really are one flight entered twice, the fix is
+to remove the duplicate in the source: a row deleted from the log is written
+again by the next sync. Keeping a pair apart wrongly leaves two visible rows;
 folding wrongly loses a figure, and possibly a cabin, silently. When the two
 disagree about cancellation, only a shared number counts: that is a flight
 called off and rebooked on the same route, two flights with one of them flown.
@@ -120,10 +122,18 @@ called off and rebooked on the same route, two flights with one of them flown.
 - **Against the file**, a record whose key is unknown but whose identity is
   already stored back-fills that row instead of adding one. It is never sent for
   pricing: the row already has its figure. Several rows may share an identity,
-  so a row already linked to the record's key wins, then the first row not
-  already speaking for the record's source; a row that does speak for it must
-  pass the same evidence test, or a re-keyed second flight would be filed
-  against the first.
+  so each candidate row is checked against everything that already speaks for
+  it: its own reading, this run's record for each key in its `also_seen_as`,
+  and whatever this run has already filed against it. Every one of those from
+  the same source as one of the record's must pass the same evidence test, each
+  compared on what that source itself said, never on fields merged in from
+  another source. Otherwise a re-keyed second flight would be filed against the
+  first, or two flights of one source against one row. A row already linked to
+  the record's key is preferred, unless its own source now contradicts the
+  link: that is a route flown twice that an older sync folded into one row, so
+  the link is dropped and the flight gets a row of its own. Whatever the older
+  sync filled in from the other flight stays, since it cannot be told from the
+  row's own values; the figures are untouched.
 - **An unparsed event links by identity too**, when it recovered a whole
   route and date. Any row of another source may absorb it, parsed or unparsed,
   and records its key; so may a flight or event the same run is writing. A
