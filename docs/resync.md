@@ -41,11 +41,12 @@ tomorrow, so a flight departing that evening would freeze before it left.
   `emissions_kg_actual` is cleared, which is the single point that drops it out
   of every total. Reappearing restores it.
 
-## The one thing a past row will accept
+## The two things a past row will accept
 
 `resync.backfill()` may fill a **blank** `arrival_time`, `cabin_class_known`,
 `aircraft_type` or `flight_reason`, and add to `also_seen_as`, on a row of any
-age. Nothing else in this module touches a departed flight.
+age. And a row's own source may mark it `cancelled` after departure (see below).
+Nothing else in this module touches a departed flight.
 
 It is safe because it isn't what the freeze protects against. The freeze exists
 for two reasons — absence from a feed is ambiguous for a past flight, and TIM
@@ -57,6 +58,34 @@ cabin changes which of the per-cabin figures the row _already holds_ feeds
 And refusing it would refuse the point. A Flighty export is typically two decades
 of flights, essentially all in the past; if the correction only applied to
 upcoming ones, adding an export to an existing log would fix nothing.
+
+### A cancellation stated after departure
+
+A cancellation on the day of travel is the ordinary kind, and a Flighty export
+is taken by hand, so it nearly always arrives after the scheduled departure. A
+record matched to a departed row **by key**, so from the row's own source, that
+**states** `cancelled` marks the row cancelled (`resync.called_off()`). It
+re-prices nothing, and `resync.cancel()` keeps the per-cabin figures as it does
+for any cancellation, so clearing `status` by hand undoes it.
+
+The freeze has nothing to protect here: this is a statement, not an absence.
+Only the row's own record counts. A second source's cancellation still does not
+reach a departed row, and neither does one that collapsing folded into the
+row's record from another source, since `cli.reconcile` reads which keys stated
+it before collapsing.
+
+A row its own record calls off claims no identity in the same run, departed or
+not, so a same day rebooking on the same route gets a row of its own rather
+than being filed against the flight that never flew, whether it parses or not.
+A replacement first seen after departure prices to the route average, like any
+late discovery.
+
+The reverse is deliberately not done: a departed cancelled row is **not
+restored** when its source lists it again uncancelled. A record that says
+nothing about cancellation (TripIt never states one) looks the same as a record
+that says the flight went, and a departed row's `status` may be a hand edit, so
+restoring would overwrite it on every sync. Restoring stays confined to open
+rows.
 
 ## One flight, two sources
 
