@@ -1500,3 +1500,43 @@ def test_a_backup_that_cannot_parse_a_flighty_flight_adds_no_row(
 
     assert run_sync(["sync"]) == 0
     assert read_csv(env / "flight_emissions.csv") == second
+
+
+# -- a cancellation stated after departure (atdr/contrail#106) ---------------
+
+FLIGHTY_HEADER = (
+    "Date,Airline,Flight,From,To,Canceled,Gate Departure (Scheduled),"
+    "Gate Arrival (Scheduled),Cabin Class,Flight Flighty ID"
+)
+
+
+def test_a_departed_flight_its_export_calls_off_leaves_the_total(env, monkeypatch, capsys):
+    """Synced while upcoming, then the export taken after the day of travel says
+    it was cancelled. The row leaves the total and keeps its figures; the
+    same-day rebooking gets its own row."""
+    export = env / "flighty.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+
+    export.write_text(
+        f"{FLIGHTY_HEADER}\n2026-08-20,BAW,1432,LHR,EDI,false,2026-08-20T07:00,"
+        "2026-08-20T08:25,ECONOMY,uuid-1\n"
+    )
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    monkeypatch.setattr("contrail.cli._now", lambda: datetime(2026, 8, 25, tzinfo=UTC))
+    export.write_text(
+        f"{FLIGHTY_HEADER}\n2026-08-20,BAW,1432,LHR,EDI,true,2026-08-20T07:00,"
+        "2026-08-20T08:25,ECONOMY,uuid-1\n"
+        "2026-08-20,BAW,1462,LHR,EDI,false,2026-08-20T17:00,"
+        "2026-08-20T18:25,ECONOMY,uuid-2\n"
+    )
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = {r["source_id"]: r for r in read_csv(env / "out.csv")}
+    assert rows["uuid-1"]["status"] == "cancelled"
+    assert rows["uuid-1"]["emissions_kg_actual"] == ""
+    assert rows["uuid-1"]["emissions_kg_economy"] == "100.0"  # recoverable
+    assert rows["uuid-2"]["status"] == ""
+    assert [f.key for f in FakeProvider.seen] == ["flighty_csv:uuid-2"]
+    assert "called off by their own source" in capsys.readouterr().out

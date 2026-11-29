@@ -253,7 +253,7 @@ removed at 1.0. [docs/config.md](docs/config.md) is the full reference.
 | `origin` / `destination`                                             | IATA airport codes                                                                                         |
 | `departure_time`                                                     | Departure as an instant, in the origin's own timezone. Blank for all-day events                            |
 | `arrival_time`                                                       | Arrival as an instant, in the destination's own timezone. Blank when the source does not state one         |
-| `status`                                                             | Blank normally; `cancelled` if an upcoming flight vanished from the feed                                   |
+| `status`                                                             | Blank normally; `cancelled` if an upcoming flight vanished from the feed, or its source says it was        |
 | `cabin_class_known`                                                  | The cabin flown, if a source reported one, else blank                                                      |
 | `aircraft_type`                                                      | The airframe, as the source names it. TIM never names one                                                  |
 | `flight_reason`                                                      | `business` or `leisure`, if the source says                                                                |
@@ -291,14 +291,17 @@ alone.** Concretely, while `flight_date` is today or later:
   source that reports it, so it is the only copy.
 
 From the day after departure a row is frozen, and only your own edits change it
-— with one exception. If a _second_ source turns out to know a flight already in
+— with two exceptions. If a _second_ source turns out to know a flight already in
 the log, it may fill in a blank `arrival_time`, `cabin_class_known`,
 `aircraft_type` or `flight_reason`, and record its own key in `also_seen_as`.
 That re-prices nothing and re-fetches nothing: arrival only makes scheduled
 duration available, while setting the cabin decides which of the per-cabin
 figures the row already holds counts as its actual emissions. It is what lets a
 log built from TripIt over months have its past rows corrected the day you first
-point contrail at a Flighty export.
+point contrail at a Flighty export. And a source may mark its _own_ past row
+`cancelled` when it states the flight was called off, which is how an export
+taken after a cancellation on the day of travel takes the flight out of the
+total. The figures stay, so clearing `status` undoes it.
 That boundary is also what makes cancellation safe to infer at all: TripIt's
 feed only carries recent and upcoming trips, so a _past_ flight leaving it just
 means it aged out, while a _future_ one leaving it genuinely means something.

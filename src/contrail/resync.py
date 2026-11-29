@@ -7,10 +7,11 @@ is ambiguous between *cancelled* and *aged out of the window*. Confining every
 change to future flights removes the ambiguity, because a future flight cannot
 have aged out.
 
-There is exactly one exception, and it is narrow: :func:`backfill` may fill a
-*blank* field on a past row when a second source turns out to know the same
-flight. Its docstring explains why that doesn't reopen anything the freeze is
-there to protect.
+There are exactly two exceptions, and both are narrow: :func:`backfill` may
+fill a *blank* field on a past row when a second source turns out to know the
+same flight, and :func:`called_off` lets a row's own source mark it cancelled
+after departure. Their docstrings explain why neither reopens anything the
+freeze is there to protect.
 """
 
 from __future__ import annotations
@@ -268,6 +269,30 @@ def backfill(row: dict, flight: FlightRecord) -> tuple[dict, list[str]]:
             changed.append(field)
 
     return merged, changed
+
+
+def called_off(row: dict, calls_off: set[str]) -> bool:
+    """Whether a departed row's own source now states it was cancelled.
+
+    The second exception to the freeze, beside :func:`backfill`. A cancellation
+    on the day of travel is the ordinary kind, and a Flighty export is taken by
+    hand, so the statement nearly always arrives after departure. Ignoring it
+    would leave a flight that never went counted as flown, for good.
+
+    Three conditions keep it narrow. The record matched **by key**, so it is
+    the row's own source talking about the row's own entry, never a second
+    source's opinion (``calls_off`` holds keys whose own record said so, read
+    before collapsing folds one record's statement into another). The source
+    **stated** it, which is not the absence the freeze exists to distrust. And
+    it re-prices nothing: :func:`cancel` keeps every per-cabin figure, so a
+    wrong statement is undone by clearing ``status`` by hand.
+
+    Not mirrored by a restore. A record that says nothing about cancellation
+    looks the same as one that says it flew, and a departed row's ``status``
+    may be a hand edit, so un-cancelling on the strength of a record merely
+    being present would overwrite one. See ``docs/resync.md``.
+    """
+    return row_key(row) in calls_off and not is_cancelled(row)
 
 
 def restored(row: dict) -> bool:

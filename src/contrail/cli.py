@@ -229,6 +229,8 @@ class Reconciliation:
         # either side: (new, the other's label, the other's source).
         self.near_misses: list[tuple[FlightRecord, str, str]] = []
         self.cancellations: list[dict] = []
+        # Departed rows their own source now says were called off, by key.
+        self.stated_cancellations: list[dict] = []
         self.restorations: list[dict] = []
 
     @property
@@ -249,6 +251,7 @@ class Reconciliation:
             or any(fields for _, _, fields in self.duplicates)
             or any(new for _, _, new in self.unparsed_links)
             or self.cancellations
+            or self.stated_cancellations
         )
 
 
@@ -260,6 +263,11 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
     """
     plan = Reconciliation()
     by_key = {row_key(row): row for row in existing_rows}
+    deduped = _dedup(flights)
+    # Read before collapsing, which folds a stated cancellation from either
+    # record into the survivor. What counts here is a record speaking for its
+    # own key: only that can say anything about a departed row.
+    calls_off = {key for key, flight in deduped.items() if flight.cancelled}
     # Two kinds of row are excluded from claiming an identity.
     #
     # A cancelled one: if one source called a flight off and another says it
@@ -271,15 +279,21 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
     # flight that another source later supplies. That reading is never priced
     # (duplicates aren't), so the flight would sit at 0 kg until someone noticed.
     # The other direction is safe, and ``_place_unparsed`` handles it.
+    #
+    # A row its own record calls off this run is as good as cancelled already,
+    # whether or not it has departed, so it claims nothing either. Otherwise a
+    # same day rebooking on the same route is filed against the flight that
+    # never flew, and the one actually taken has no row of its own.
     by_identity = {
         identity: row
         for row in existing_rows
         if (identity := resync.identity(row))
         and not resync.is_cancelled(row)
         and row.get("emissions_source") != "unparsed"
+        and row_key(row) not in calls_off
     }
 
-    feed_flights, plan.collapsed = _collapse(_dedup(flights))
+    feed_flights, plan.collapsed = _collapse(deduped)
     plan.conflicts = _through_conflicts(feed_flights, by_identity)
     # A key that parsed is a key that parsed: never also queue it as unparsed,
     # or it would be written twice under one dedup key and the priced flight
@@ -336,6 +350,10 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
             merged, filled = resync.backfill(row, flight)
             if filled:
                 plan.duplicates.append((merged, flight, filled))
+            # Nor is a cancellation the row's own source states under the row's
+            # own key. See ``resync.called_off``.
+            if resync.called_off(row, calls_off):
+                plan.stated_cancellations.append(row)
 
     _place_unparsed(plan, feed_unparsed, by_key, existing_rows)
 
@@ -744,6 +762,13 @@ def _describe(plan: Reconciliation) -> None:
         print(f"{len(plan.cancellations)} upcoming flight(s) left the feed, marking cancelled:")
         for row in plan.cancellations:
             print(f"  {row['flight_date']}  {row['carrier_code']}{row['flight_number']}")
+    if plan.stated_cancellations:
+        print(
+            f"{len(plan.stated_cancellations)} departed flight(s) were called off by their own "
+            "source, marking cancelled:"
+        )
+        for row in plan.stated_cancellations:
+            print(f"  {row['flight_date']}  {row['carrier_code']}{row['flight_number']}")
 
 
 def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
@@ -785,6 +810,11 @@ def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
         )
     for row in plan.cancellations:
         print(f"  CANCEL    {row['flight_date']}  {row['carrier_code']}{row['flight_number']}")
+    for row in plan.stated_cancellations:
+        print(
+            f"  CANCEL    {row['flight_date']}  {row['carrier_code']}{row['flight_number']}  "
+            f"(called off by {row.get('source')} after departure)"
+        )
     for flight, label, _source in plan.near_misses:
         print(f"  DAY OFF?  {_label(flight)} is one day off {label}")
     return 0
@@ -910,8 +940,11 @@ def _sync(args, config: Config) -> int:
                 **resync.linked(base, [event.key]),
                 "sync_timestamp": now_iso,
             }
-    for row in plan.cancellations:
-        replacements[row_key(row)] = resync.cancel({**row, "sync_timestamp": now_iso})
+    # On top of any fill, for a departed row its own source called off: the
+    # same record can name the cabin and say the flight never went.
+    for row in plan.cancellations + plan.stated_cancellations:
+        base = replacements.get(row_key(row), row)
+        replacements[row_key(row)] = resync.cancel({**base, "sync_timestamp": now_iso})
 
     added_rows = [replacements[item.key] for item in plan.new_flights + plan.new_unparsed]
     all_rows = [replacements.get(row_key(row), row) for row in existing_rows]
