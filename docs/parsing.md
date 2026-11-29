@@ -179,6 +179,15 @@ matched on. Whether two such rows are one flight is reconciliation's call (see
 [resync.md](resync.md#one-flight-two-sources)). A row with no date or route
 keeps the older fallback of every legible column.
 
+The numbering runs across every export read together, not file by file, so a
+flight listed in several exports at one departure has one key in all of them;
+numbered per file, an older export listing a morning and an evening flight and a
+newer one listing only the evening would give the evening the morning's key.
+The departure is the first one that parses, the same one the record carries. A
+departure that changed between two exports is two keys, reported as two flights
+of one source on one route; removing the older export is the remedy, since each
+export is the whole history.
+
 Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,
 written by earlier releases) are rewritten to the new key as the log is loaded
 (`flighty_csv.migrate_fallback_keys`), along with any `also_seen_as` link to

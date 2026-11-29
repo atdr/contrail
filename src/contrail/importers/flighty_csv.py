@@ -182,19 +182,26 @@ class FlightyCSVImporter:
 
         exports = export_files(str(path))
         self.vouched = bool(exports)
+        tables = []
         for export in exports:
             with open(export, newline="", encoding="utf-8-sig") as f:
-                yield from self.parse(f)
+                tables.append(list(csv.DictReader(f)))
+        # Numbered across every export at once, so one flight keeps one key
+        # whichever exports happen to list it (:func:`fallback_ids`).
+        for rows, fallbacks in zip(tables, fallback_ids(*tables), strict=True):
+            for row, fallback in zip(rows, fallbacks, strict=True):
+                yield self._build(row, fallback)
 
     def parse(self, lines: Iterable[str]) -> Iterator[FlightRecord | UnparsedEvent]:
-        """Turn an open export into FlightRecords and UnparsedEvents.
+        """Turn one open export into FlightRecords and UnparsedEvents.
 
         Every field is its own column, so the only thing read from the rest of
         the file is how to number a row with no Flighty ID that shares its date
         and route with another (:func:`fallback_ids`).
         """
         rows = list(csv.DictReader(lines))
-        for row, fallback in zip(rows, fallback_ids(rows), strict=True):
+        (fallbacks,) = fallback_ids(rows)
+        for row, fallback in zip(rows, fallbacks, strict=True):
             yield self._build(row, fallback)
 
     def _source_id(self, row: dict) -> str:
@@ -289,10 +296,19 @@ def _base_id(row: dict) -> str | None:
 
 
 def _departure_text(row: dict) -> str:
-    return next((_text(row, c) for c in DEPARTURE_COLUMNS if _text(row, c)), "")
+    """The departure :func:`departure_datetime` would read, as sortable text.
+
+    The first column that *parses*, as there, not merely the first that holds
+    something, or the numbering follows a different departure from the one the
+    record carries. Empty when none parses, which sorts first.
+    """
+    for column in DEPARTURE_COLUMNS:
+        if (parsed := _parse_datetime(_text(row, column))) is not None:
+            return parsed.isoformat()
+    return ""
 
 
-def fallback_ids(rows: list[dict]) -> list[str]:
+def fallback_ids(*exports: list[dict]) -> list[list[str]]:
     """Keys for rows Flighty gave no UUID: ``row:YYYY-MM-DD:FROM-TO``.
 
     Every export seen has a UUID on every row it hasn't edited, but a manual
@@ -307,18 +323,51 @@ def fallback_ids(rows: list[dict]) -> list[str]:
     order rather than file order, so moving a row does not swap the keys. Only
     rows without a UUID take part, and a row with no date or route keeps the
     legible fallback. Computed for every row; a row with a UUID never uses it.
+
+    **Numbered across all the exports read together**, one list of keys per
+    export. Numbered per file, an older export listing the morning and evening
+    flight and a newer one listing only the evening gave the evening the
+    morning's key in the newer file, and keeping the newest reading of a key
+    then dropped the morning flight. So a row's slot is its departure, plus its
+    position among rows of that departure in its own file (a codeshare listed
+    twice shares one), and the slots of every export together are ranked. A
+    flight listed in several exports at one departure gets one key in all of
+    them. A departure changed between two exports is two slots and so two keys,
+    and the run reports the pair as two flights of one source on one route: the
+    remedy is removing the older export, since each export is the whole history.
     """
-    base = [_base_id(row) for row in rows]
-    # Nothing stable to key on without a date and a route, so key on everything
-    # legible rather than let every such row share one key and the first mask
-    # all the rest.
-    keys = [b or _legible_id(row) for b, row in zip(base, rows, strict=True)]
-    numbered = [i for i, row in enumerate(rows) if base[i] and not _text(row, "Flight Flighty ID")]
-    seen: dict[str, int] = {}
-    for i in sorted(numbered, key=lambda i: (base[i], _departure_text(rows[i]), i)):
-        seen[base[i]] = seen.get(base[i], 0) + 1
-        if seen[base[i]] > 1:
-            keys[i] = f"{base[i]}#{seen[base[i]]}"
+    bases = [[_base_id(row) for row in rows] for rows in exports]
+    slots: list[list[tuple | None]] = []
+    ranked: dict[str, set[tuple]] = {}
+    for rows, base in zip(exports, bases, strict=True):
+        seen: dict[tuple, int] = {}
+        file_slots: list[tuple | None] = []
+        for row, b in zip(rows, base, strict=True):
+            if not b or _text(row, "Flight Flighty ID"):
+                file_slots.append(None)
+                continue
+            departure = _departure_text(row)
+            seen[(b, departure)] = seen.get((b, departure), 0) + 1
+            slot = (departure, seen[(b, departure)])
+            ranked.setdefault(b, set()).add(slot)
+            file_slots.append(slot)
+        slots.append(file_slots)
+    order = {b: {slot: n for n, slot in enumerate(sorted(found), 1)} for b, found in ranked.items()}
+
+    keys = []
+    for rows, base, file_slots in zip(exports, bases, slots, strict=True):
+        file_keys = []
+        for row, b, slot in zip(rows, base, file_slots, strict=True):
+            if not b:
+                # Nothing stable to key on without a date and a route, so key
+                # on everything legible rather than let every such row share
+                # one key and the first mask all the rest.
+                file_keys.append(_legible_id(row))
+            elif slot is None or order[b][slot] == 1:
+                file_keys.append(b)
+            else:
+                file_keys.append(f"{b}#{order[b][slot]}")
+        keys.append(file_keys)
     return keys
 
 
@@ -338,21 +387,31 @@ def migrate_fallback_keys(rows: list[dict]) -> list[dict]:
     ``also_seen_as`` follow the rows they point to.
     """
     prefix = f"{FlightyCSVImporter.id}:"
-    targets: dict[str, list[str]] = {}
+    targets: dict[str, set[str]] = {}
     current: set[str] = set()
-    for row in rows:
-        if row.get("source") != FlightyCSVImporter.id:
-            continue
-        source_id = row.get("source_id") or ""
-        if match := OLD_FALLBACK_RE.match(source_id):
+
+    def consider(source_id: str) -> None:
+        if (match := OLD_FALLBACK_RE.match(source_id)) and _parse_date(match[1]):
             date_part, origin, destination = match.groups()
             target = f"row:{date_part}:{origin.upper()}-{destination.upper()}"
-            targets.setdefault(target, []).append(source_id)
-        else:
+            targets.setdefault(target, set()).add(source_id)
+        elif not OLD_FALLBACK_RE.match(source_id):
             current.add(source_id.split("#", 1)[0])
 
+    # A Flighty key may be a row's own, or only an alias on another source's
+    # row that collapsing folded it into. Both are read, so a link follows its
+    # key and a new-format alias blocks a migration it would collide with.
+    for row in rows:
+        if row.get("source") == FlightyCSVImporter.id:
+            consider(row.get("source_id") or "")
+        for link in (row.get("also_seen_as") or "").split():
+            if link.startswith(prefix):
+                consider(link[len(prefix) :])
+
     renames = {
-        old[0]: target for target, old in targets.items() if len(old) == 1 and target not in current
+        next(iter(old)): target
+        for target, old in targets.items()
+        if len(old) == 1 and target not in current
     }
     if not renames:
         return rows

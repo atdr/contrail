@@ -379,3 +379,124 @@ def test_an_export_found_vouches_and_no_export_does_not(tmp_path, importer, samp
 
     list(importer.fetch({"path": str(sample_flighty_path)}))
     assert importer.vouched is True
+
+
+# -- review of atdr/contrail#126 ----------------------------------------------
+
+
+def sfo_rows(sample_flighty_path, *departures, **cells):
+    """The fixture's SFO-LHR row once per departure, each without a Flighty ID."""
+    rows = list(csv.reader(sample_flighty_path.read_text().splitlines()))
+    header, sfo = rows[0], rows[2]
+    at = {column: header.index(column) for column in header}
+    out = []
+    for departure in departures:
+        copy = list(sfo)
+        copy[at["Flight Flighty ID"]] = ""
+        copy[at["Gate Departure (Scheduled)"]] = departure
+        for column, value in cells.items():
+            copy[at[column]] = value
+        out.append(copy)
+    return header, out
+
+
+def write_export(path, header, rows):
+    with open(path, "w", newline="") as f:
+        csv.writer(f, lineterminator="\n").writerows([header, *rows])
+
+
+def test_numbering_is_consistent_across_exports(tmp_path, importer, sample_flighty_path):
+    """An older export lists morning and evening, a newer one only the evening.
+    Numbered per file, the evening took the morning's key in the newer export,
+    and keeping the newest reading of each key dropped the morning flight."""
+    header, (morning, evening) = sfo_rows(
+        sample_flighty_path, "2019-05-17T08:00", "2019-05-17T21:00"
+    )
+    write_export(tmp_path / "FlightyExport-2019-06-01.csv", header, [morning, evening])
+    write_export(tmp_path / "FlightyExport-2019-07-01.csv", header, [evening])
+
+    from contrail.cli import _dedup
+
+    kept = _dedup(importer.fetch({"path": str(tmp_path)}))
+
+    assert {k: f.departure_time.hour for k, f in kept.items() if "SFO-LHR" in k} == {
+        "flighty_csv:row:2019-05-17:SFO-LHR": 8,
+        "flighty_csv:row:2019-05-17:SFO-LHR#2": 21,
+    }
+
+
+def test_a_codeshare_listed_twice_without_ids_keeps_two_keys(importer, sample_flighty_path):
+    header, rows = sfo_rows(sample_flighty_path, "2019-05-17T08:00", "2019-05-17T08:00")
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([header, *rows])
+
+    keys = [i.source_id for i in importer.parse(out.getvalue().splitlines(keepends=True))]
+
+    assert keys == ["row:2019-05-17:SFO-LHR", "row:2019-05-17:SFO-LHR#2"]
+
+
+def test_numbering_reads_the_first_departure_that_parses(importer, sample_flighty_path):
+    """An unparseable scheduled cell sends the departure to the next column, and
+    the numbering has to follow the same departure the record carries."""
+    header, rows = sfo_rows(sample_flighty_path, "0 garbage", "2019-05-17T12:00")
+    at = header.index("Take off (Scheduled)")
+    rows[0][at] = "2019-05-17T21:00"  # the departure the first record carries
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([header, *rows])
+
+    parsed = list(importer.parse(out.getvalue().splitlines(keepends=True)))
+
+    assert [(f.departure_time.hour, f.source_id) for f in parsed] == [
+        (21, "row:2019-05-17:SFO-LHR#2"),
+        (12, "row:2019-05-17:SFO-LHR"),
+    ]
+
+
+def test_a_key_only_in_also_seen_as_is_migrated():
+    """Collapsing makes Flighty's key an alias on another source's row; that link
+    has to follow the key, or it points at nothing once the export re-keys."""
+    from contrail.importers.flighty_csv import migrate_fallback_keys
+
+    rows = [
+        {
+            "source": "tripit_ical",
+            "source_id": "t",
+            "also_seen_as": "flighty_csv:row:2019-05-17-BAW-286-SFO-LHR",
+        }
+    ]
+
+    assert migrate_fallback_keys(rows)[0]["also_seen_as"] == "flighty_csv:row:2019-05-17:SFO-LHR"
+
+
+def test_a_new_format_alias_blocks_a_colliding_migration():
+    from contrail.importers.flighty_csv import migrate_fallback_keys
+
+    rows = [
+        {"source": "flighty_csv", "source_id": "row:2019-05-17-BAW-286-SFO-LHR"},
+        {
+            "source": "tripit_ical",
+            "source_id": "t",
+            "also_seen_as": "flighty_csv:row:2019-05-17:SFO-LHR",
+        },
+    ]
+
+    assert migrate_fallback_keys(rows) == rows
+
+
+def test_an_impossible_date_is_not_migrated():
+    """The importer cannot parse 2019-02-30, so it keeps emitting the old key."""
+    from contrail.importers.flighty_csv import migrate_fallback_keys
+
+    rows = [{"source": "flighty_csv", "source_id": "row:2019-02-30-BAW-286-SFO-LHR"}]
+
+    assert migrate_fallback_keys(rows) == rows
+
+
+def test_rows_with_no_departure_at_all_still_get_their_own_keys(importer, sample_flighty_path):
+    header, rows = sfo_rows(sample_flighty_path, "", "", **{"Gate Arrival (Scheduled)": ""})
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([header, *rows])
+
+    keys = [i.source_id for i in importer.parse(out.getvalue().splitlines(keepends=True))]
+
+    assert keys == ["row:2019-05-17:SFO-LHR", "row:2019-05-17:SFO-LHR#2"]
