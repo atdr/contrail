@@ -198,7 +198,11 @@ def _collapse(
                     (records[m.key], flight)
                     for w in candidates
                     for m in members[w.key]
-                    if m.source == flight.source and not (m.cancelled or flight.cancelled)
+                    # Only the members that themselves block the fold. One that
+                    # agrees with this record was kept from it by another.
+                    if m.source == flight.source
+                    and not (m.cancelled or flight.cancelled)
+                    and not _one_flight(m, evidence)
                 ]
                 by_identity.setdefault(identity, []).append(flight)
             members[key] = [evidence]
@@ -382,7 +386,6 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
     members: dict[str, list[Evidence]] = {}
     feed_flights, plan.collapsed, apart = _collapse(deduped, members)
     feed_evidence = {e.key: e for group in members.values() for e in group}
-    plan.kept_apart = [(a, b) for a, b in apart if a.key not in by_key or b.key not in by_key]
     plan.conflicts = _through_conflicts(feed_flights, by_identity)
     # A key that parsed is a key that parsed: never also queue it as unparsed,
     # or it would be written twice under one dedup key and the priced flight
@@ -487,6 +490,14 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
         if resync.can_cancel(row, now):
             plan.cancellations.append(row)
 
+    # Only a pair this run adds a row for. Both may already be in the file, one
+    # of them through another source's alias, and repeating the warning on
+    # every sync would bury it.
+    added = {flight.key for flight in plan.new_flights}
+    survivor_of = {e.key: survivor for survivor, group in members.items() for e in group}
+    plan.kept_apart = [
+        (a, b) for a, b in apart if survivor_of[a.key] in added or survivor_of[b.key] in added
+    ]
     plan.near_misses = _near_misses(plan.new_flights, feed_flights, by_identity)
     return plan
 
