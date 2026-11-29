@@ -294,7 +294,7 @@ alone.** Concretely, while `flight_date` is today or later:
   source that reports it, so it is the only copy.
 
 From the day after departure a row is frozen, and only your own edits change it
-— with two exceptions. If a _second_ source turns out to know a flight already in
+— with a few exceptions. If a _second_ source turns out to know a flight already in
 the log, it may fill in a blank `arrival_time`, `cabin_class_known`,
 `aircraft_type` or `flight_reason`, and record its own key in `also_seen_as`.
 That re-prices nothing and re-fetches nothing: arrival only makes scheduled
@@ -304,7 +304,10 @@ log built from TripIt over months have its past rows corrected the day you first
 point contrail at a Flighty export. And a source may mark its _own_ past row
 `cancelled` when it states the flight was called off, which is how an export
 taken after a cancellation on the day of travel takes the flight out of the
-total. The figures stay, so clearing `status` undoes it.
+total. The figures stay, so clearing `status` undoes it. A past `unparsed` row
+you have not filled in is priced once, at the route average, when its source
+can finally read it, for instance after you correct a flight number at the
+source.
 That boundary is also what makes cancellation safe to infer at all: TripIt's
 feed only carries recent and upcoming trips, so a _past_ flight leaving it just
 means it aged out, while a _future_ one leaving it genuinely means something.

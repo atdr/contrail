@@ -315,6 +315,8 @@ class Reconciliation:
         # Departed rows their own source now says were called off, by key.
         self.stated_cancellations: list[dict] = []
         self.restorations: list[dict] = []
+        # Departed unparsed rows whose own record now parses, priced this run.
+        self.upgrades: list[dict] = []
 
     @property
     def repriceable(self) -> list[FlightRecord]:
@@ -458,6 +460,12 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
             plan.updates.append((row, flight, changed))
             if resync.restored(row) and not flight.cancelled:
                 plan.restorations.append(row)
+        elif resync.upgradable(row):
+            # Departed, but it never had a figure to freeze: the source could
+            # not be parsed when the row was written, and now can. Priced once,
+            # a route average for a departed flight, and frozen from then on.
+            plan.updates.append((row, flight, resync.differences(row, flight)))
+            plan.upgrades.append(row)
         else:
             # Departed, so the route, the date and the figures are settled. A
             # blank is not: adding a Flighty export to a log built from TripIt is
@@ -959,6 +967,11 @@ def _describe(plan: Reconciliation) -> None:
         print(
             f"{len(plan.unlinks)} link(s) from an earlier sync joined two flights its own "
             "source lists separately; separated, and each flight keeps or gets its own row."
+        )
+    if plan.upgrades:
+        print(
+            f"{len(plan.upgrades)} past flight(s) stored unparsed can now be read; "
+            "pricing them once."
         )
     if plan.restorations:
         print(f"{len(plan.restorations)} cancelled flight(s) reappeared and were restored.")

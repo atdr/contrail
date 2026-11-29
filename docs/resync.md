@@ -41,12 +41,19 @@ tomorrow, so a flight departing that evening would freeze before it left.
   `emissions_kg_actual` is cleared, which is the single point that drops it out
   of every total. Reappearing restores it.
 
-## The two things a past row will accept
+## The things a past row will accept
 
 `resync.backfill()` may fill a **blank** `arrival_time`, `cabin_class_known`,
 `aircraft_type` or `flight_reason`, and add to `also_seen_as`, on a row of any
-age. And a row's own source may mark it `cancelled` after departure (see below).
-Nothing else in this module touches a departed flight.
+age. A row's own source may mark it `cancelled` after departure (see below). And
+a departed `unparsed` row with no figures is priced once when its own record,
+matched by key, finally parses (`resync.upgradable()`). That happens wherever a
+source keys a row stably: a TripIt UID, an OpenFlights date and route, a Flighty
+row with no ID. The freeze protects figures and the row has none; it takes the
+route average, as any late discovery does, and keeps anything typed into it by
+hand. A row whose figures were filled in by hand, the README's repair for an
+unparsed row, is not repriced. Nothing else in this module touches a departed
+flight.
 
 It is safe because it isn't what the freeze protects against. The freeze exists
 for two reasons — absence from a feed is ambiguous for a past flight, and TIM
