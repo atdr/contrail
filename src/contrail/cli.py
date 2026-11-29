@@ -463,7 +463,8 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
     A key some row already lists in ``also_seen_as`` is that row's, whatever the
     event recovered this time. Otherwise matching is by identity, and a row is
     matched as this run leaves it: an open row the feed has rerouted is found on
-    its new route, and one the feed now calls cancelled claims nothing.
+    its new route, and one the feed now calls cancelled claims nothing, nor does
+    a departed one its own source calls off.
 
     Only a source not already on the flight. Two of one source's entries on one
     route and day are one flight only on positive evidence, a shared departure
@@ -474,6 +475,10 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
     """
     aliases = {link: row for row in rows for link in resync.links(row)}
     updated = {row_key(row): flight for row, flight, _ in plan.updates}
+    # Departed rows this run cancels on their own source's word. Like a row the
+    # feed cancels while open, they claim nothing by identity, though a key one
+    # of them already lists stays with it.
+    called_off = {row_key(row) for row in plan.stated_cancellations}
 
     # The sources each owner already speaks for, keyed by the owner's key.
     sources: dict[str, set[str]] = {}
@@ -489,7 +494,8 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
             speak_for(key, [flight.key, *flight.also_seen])
             identity = None if flight.cancelled else flight.identity
         else:
-            identity = None if resync.is_cancelled(row) else resync.identity(row)
+            cancelled = resync.is_cancelled(row) or key in called_off
+            identity = None if cancelled else resync.identity(row)
         if identity:
             stored.setdefault(identity, []).append(row)
     for row, flight, _ in plan.duplicates:
