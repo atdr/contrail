@@ -1024,3 +1024,124 @@ def test_a_pair_kept_apart_is_reported(capsys):
     assert "TWICE?" in captured.out
     stored = [row(source="flighty_csv", source_id=s) for s in ("u1", "u2")]
     assert reconcile(stored, [a, b], [], NOW).kept_apart == []
+
+
+# -- review of atdr/contrail#124 ----------------------------------------------
+
+
+def tripit_at(source_id, hour, minute=0, **extra):
+    return flight(
+        source_id=source_id, flight_number="1432", departure_time=at_lhr(hour, minute), **extra
+    )
+
+
+def flighty_at(source_id, hour, minute=0, number="1432", **extra):
+    return other(
+        source_id=source_id, flight_number=number, departure_time=at_lhr(hour, minute), **extra
+    )
+
+
+def timed_row(source, source_id, hour, minute=0, number="1432", **extra):
+    return row(
+        source=source,
+        source_id=source_id,
+        flight_number=number,
+        departure_time=at_lhr(hour, minute).isoformat(),
+        **extra,
+    )
+
+
+def test_a_folded_cancellation_does_not_change_what_a_survivor_matches_on():
+    """The survivor's cancelled flag is merged from what it absorbed. Matching a
+    later record against the merged flag lets TripIt's 17:00 BA1432 pass the
+    shared number test and vanish into the cancelled 07:00 row."""
+    morning = tripit_at("t-1", 7)
+    called_off = other(source_id="u1", flight_number="1432", cancelled=True)
+    evening = tripit_at("t-2", 17)
+
+    survivors, _, _ = _collapse(_dedup([morning, called_off, evening]))
+
+    assert list(survivors) == ["tripit_ical:t-1", "tripit_ical:t-2"]
+    assert survivors["tripit_ical:t-2"].cancelled is False
+
+
+def test_an_old_alias_joining_two_of_one_sources_flights_is_separated():
+    """An older sync folded the evening flight into the morning row and left its
+    key in also_seen_as. Flighty itself says they are two flights, so the link
+    is dropped and the evening flight gets a row of its own."""
+    stored = [timed_row("flighty_csv", "u1", 7, also_seen_as="flighty_csv:u2")]
+    feed = [flighty_at("u1", 7), flighty_at("u2", 17, number="1462")]
+
+    plan = reconcile(stored, feed, [], NOW)
+
+    assert [f.key for f in plan.new_flights] == ["flighty_csv:u2"]
+    assert [(r["source_id"], key) for r, key in plan.unlinks] == [("u1", "flighty_csv:u2")]
+    assert plan
+
+
+def test_an_old_alias_is_separated_in_the_file_without_touching_figures():
+    stored = [timed_row("flighty_csv", "u1", 7, also_seen_as="flighty_csv:u2 tripit_ical:t")]
+    plan = reconcile(stored, [flighty_at("u1", 7), flighty_at("u2", 17, number="1462")], [], NOW)
+    unlinked = plan_unlinked(plan)
+
+    assert unlinked["also_seen_as"] == "tripit_ical:t"
+    assert unlinked["emissions_kg_economy"] == stored[0]["emissions_kg_economy"]
+
+
+def plan_unlinked(plan):
+    from contrail.cli import _unlinked
+
+    (row, key), *_ = plan.unlinks
+    return _unlinked(row, [key])
+
+
+def test_a_rekeyed_record_folded_into_another_source_still_finds_its_row():
+    """Flighty's 07:00 record, re-keyed, folds into TripIt's 07:05. Comparing the
+    stored Flighty row against TripIt's time would count the flight twice."""
+    stored = [timed_row("flighty_csv", "u-old", 7)]
+
+    plan = reconcile(stored, [tripit_at("t-1", 7, 5), flighty_at("row:new", 7)], [], NOW)
+
+    assert plan.new_flights == []
+    assert [r["source_id"] for r, _, _ in plan.duplicates] == ["u-old"]
+
+
+def test_two_survivors_never_share_one_stored_row():
+    """TripIt's morning row is stored; Flighty now reports morning and evening.
+    Both used to select the TripIt row, and the evening flight was an unpriced
+    duplicate."""
+    stored = [timed_row("tripit_ical", "t-1", 7)]
+    feed = [flighty_at("u1", 7), flighty_at("u2", 17, number="1462")]
+
+    plan = reconcile(stored, feed, [], NOW)
+
+    assert [r["source_id"] for r, f, _ in plan.duplicates if f.key == "flighty_csv:u1"] == ["t-1"]
+    assert [f.key for f in plan.new_flights] == ["flighty_csv:u2"]
+
+
+def test_a_row_matched_by_key_is_not_also_claimed_by_identity():
+    stored = [timed_row("flighty_csv", "u1", 7)]
+    feed = [flighty_at("u2", 17, number="1462"), flighty_at("u1", 7)]
+
+    plan = reconcile(stored, feed, [], NOW)
+
+    assert [f.key for f in plan.new_flights] == ["flighty_csv:u2"]
+
+
+def test_a_same_number_repeat_is_not_a_through_flight():
+    """Two departures on one number and route, now kept apart, share the route a
+    through entry would have. With no legs there is nothing to clash with."""
+    plan = reconcile([], [flighty_at("u1", 7), flighty_at("u2", 13)], [], NOW)
+
+    assert len(plan.new_flights) == 2
+    assert plan.conflicts == []
+
+
+def test_the_warning_explains_why_and_points_at_the_source(capsys):
+    from contrail.cli import _describe
+
+    _describe(reconcile([], [flighty_at("u1", 7), flighty_at("u2", 13)], [], NOW))
+    err = capsys.readouterr().err
+
+    assert "departure times differ" in err
+    assert "remove the duplicate entry in flighty_csv" in err

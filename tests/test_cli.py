@@ -1698,3 +1698,39 @@ def test_a_row_stored_under_the_old_fallback_key_is_not_duplicated(env, monkeypa
 
     rows = read_csv(env / "flight_emissions.csv")
     assert [r["source_id"] for r in rows] == ["row:2019-05-10:LGW-BCN"]
+
+
+def test_a_flight_an_older_sync_folded_away_gets_its_row_back(env, monkeypatch, capsys):
+    """Review of atdr/contrail#124: an older collapse folded the evening LHR-EDI
+    into the morning row and left its key in also_seen_as. The link is dropped,
+    the evening flight is written, and the morning row keeps its figures."""
+    export = env / "flighty.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    morning = "2026-08-20,BAW,1432,LHR,EDI,false,2026-08-20T07:00,2026-08-20T08:25,ECONOMY,uuid-1"
+    evening = "2026-08-20,BAW,1462,LHR,EDI,false,2026-08-20T17:00,2026-08-20T18:25,BUSINESS,uuid-2"
+
+    export.write_text(f"{FLIGHTY_HEADER}\n{morning}\n")
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    rows = read_csv(env / "out.csv")
+    rows[0]["also_seen_as"] = "flighty_csv:uuid-2"  # what the old collapse wrote
+    write_csv(env / "out.csv", rows)
+    before = dict(rows[0])
+
+    export.write_text(f"{FLIGHTY_HEADER}\n{morning}\n{evening}\n")
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    after = {r["source_id"]: r for r in read_csv(env / "out.csv")}
+    assert after["uuid-1"]["also_seen_as"] == ""
+    assert after["uuid-1"]["emissions_kg_actual"] == before["emissions_kg_actual"]
+    assert after["uuid-2"]["cabin_class_known"] == "business"
+    assert "link(s) from an earlier sync joined two flights" in capsys.readouterr().out
+
+
+def test_the_warning_names_both_missing_kinds_of_evidence(capsys):
+    a = record(source="flighty_csv", source_id="a", number="1432")
+    b = record(source="flighty_csv", source_id="b", number="1462")
+
+    _describe(reconcile([], [a, b], [], FROZEN_NOW))
+
+    assert "share neither a departure time nor a flight number" in capsys.readouterr().err
