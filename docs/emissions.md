@@ -48,7 +48,9 @@ before the sync gives up, for all three TIM endpoints and the TripIt feed alike
 (`contrail.net`). Four attempts in all: the second straight away, then after 4
 and 8 seconds, or after whatever `Retry-After` asks for, capped at 20 seconds,
 so the waiting stays within a minute. A 400 is never retried, since it is TIM
-refusing an entry, handled above. When the attempts run out the sync fails as it
+refusing an entry, handled above. A connection that drops while the answer is
+being read is retried too, from the same four attempts rather than a fresh set.
+When the attempts run out the sync fails as it
 always did, naming the last status. This matters more here than for most tools:
 the last sync before a departure is the last chance at an exact figure.
 

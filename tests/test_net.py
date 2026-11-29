@@ -36,11 +36,25 @@ def session():
     return s
 
 
+class BrokenBody(io.RawIOBase):
+    """A body that fails on the first read, after the headers have arrived."""
+
+    def __init__(self, error: BaseException):
+        self.error = error
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        raise self.error
+
+
 def answer_with(monkeypatch, *outcomes):
     """Make the pool answer each attempt with the next outcome, recording calls.
 
-    An outcome is an HTTP status, a (status, headers) pair, or an exception to
-    raise in place of a response.
+    An outcome is an HTTP status, a (status, headers) pair, an exception to
+    raise in place of a response, or a ``BrokenBody`` for a response whose
+    headers arrive and whose body then fails.
     """
     calls = []
     queue = list(outcomes)
@@ -50,13 +64,18 @@ def answer_with(monkeypatch, *outcomes):
         outcome = queue.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
-        status, headers = outcome if isinstance(outcome, tuple) else (outcome, {})
+        if isinstance(outcome, BrokenBody):
+            status, headers, body = 200, {}, outcome
+        else:
+            status, headers = outcome if isinstance(outcome, tuple) else (outcome, {})
+            body = io.BytesIO(b"{}")
         return HTTPResponse(
-            body=io.BytesIO(b"{}"),
+            body=body,
             status=status,
             headers=headers,
-            preload_content=True,
+            preload_content=False,
             request_method=method,
+            retries=kwargs.get("retries"),
         )
 
     monkeypatch.setattr(HTTPConnectionPool, "_make_request", _make_request)
@@ -142,8 +161,21 @@ def test_a_connection_that_never_recovers_raises_a_request_exception(monkeypatch
         session.get(URL, timeout=30)
 
 
-def test_the_shared_session_is_made_once_and_retries(monkeypatch):
-    monkeypatch.setattr(net, "_session", None)
+@pytest.fixture
+def shared(monkeypatch):
+    """The module's own sessions, fresh, and blind to environment proxies."""
+    monkeypatch.setattr(net, "_sessions", {})
+    real = net.make_session
+
+    def make(*args, **kwargs):
+        s = real(*args, **kwargs)
+        s.trust_env = False
+        return s
+
+    monkeypatch.setattr(net, "make_session", make)
+
+
+def test_the_shared_session_is_made_once_and_retries(shared):
     first = net.session()
     assert net.session() is first
     retries = first.get_adapter("https://travelimpactmodel.googleapis.com").max_retries
@@ -152,17 +184,88 @@ def test_the_shared_session_is_made_once_and_retries(monkeypatch):
     assert 400 not in retries.status_forcelist
 
 
-def test_get_and_post_go_through_the_shared_session(monkeypatch):
-    seen = []
+def test_get_and_post_read_the_body(monkeypatch, shared, sleeps):
+    calls = answer_with(monkeypatch, 200, 200)
+    assert net.get(URL, timeout=30).json() == {}
+    assert net.post(URL, json={}, timeout=30).content == b"{}"
+    assert calls == ["GET", "POST"]
 
-    class Recorder:
-        def get(self, url, **kwargs):
-            seen.append(("GET", url, kwargs))
 
-        def post(self, url, **kwargs):
-            seen.append(("POST", url, kwargs))
+@pytest.mark.parametrize(
+    "error, raised",
+    [
+        (ConnectionResetError("reset"), requests.exceptions.ChunkedEncodingError),
+        (TimeoutError("timed out"), requests.ConnectionError),
+    ],
+)
+def test_a_body_that_fails_after_the_headers_is_retried(monkeypatch, shared, sleeps, error, raised):
+    """requests reads the body only after urllib3 has returned the response,
+    so a failure there is out of urllib3's reach and is retried here."""
+    calls = answer_with(monkeypatch, BrokenBody(error), 200)
+    response = net.post(URL, json={}, timeout=30)
+    assert response.json() == {}
+    assert calls == ["POST", "POST"]
+    assert sleeps == [4]
 
-    monkeypatch.setattr(net, "_session", Recorder())
-    net.get(URL, timeout=30)
-    net.post(URL, json={}, timeout=30)
-    assert seen == [("GET", URL, {"timeout": 30}), ("POST", URL, {"json": {}, "timeout": 30})]
+
+def test_a_failed_body_spends_the_same_budget(monkeypatch, shared, sleeps):
+    """Two transient statuses, then a broken body, leave one attempt, not a
+    fresh four: attempts are shared, never multiplied."""
+    calls = answer_with(monkeypatch, 503, 503, BrokenBody(ConnectionResetError("reset")), 503, 200)
+    response = net.post(URL, json={}, timeout=30)
+    assert response.status_code == 503
+    assert len(calls) == net.ATTEMPTS
+    assert sum(sleeps) <= 60
+
+
+def test_a_body_that_never_arrives_raises_once_the_budget_is_spent(monkeypatch, shared, sleeps):
+    # One per attempt: a body that has failed is closed, and reads as empty.
+    broken = [BrokenBody(ConnectionResetError("reset")) for _ in range(net.ATTEMPTS)]
+    answer_with(monkeypatch, *broken)
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        net.get(URL, timeout=30)
+    assert sleeps == [4, 8, 16]
+
+
+def test_a_400_body_is_read_once_and_returned(monkeypatch, shared, sleeps):
+    calls = answer_with(monkeypatch, 400, 200)
+    assert net.post(URL, json={}, timeout=30).status_code == 400
+    assert calls == ["POST"]
+    assert sleeps == []
+
+
+# The keyword arguments urllib3 1.26's Retry.__init__ takes, from its source
+# (src/urllib3/util/retry.py at 1.26.20). requests allows any urllib3 from 1.26
+# up, so the policy must not pass anything 2.x added, such as backoff_max.
+URLLIB3_1_26_RETRY_KWARGS = {
+    "total",
+    "connect",
+    "read",
+    "redirect",
+    "status",
+    "other",
+    "allowed_methods",
+    "status_forcelist",
+    "backoff_factor",
+    "raise_on_redirect",
+    "raise_on_status",
+    "history",
+    "respect_retry_after_header",
+    "remove_headers_on_redirect",
+    "method_whitelist",
+}
+
+
+def test_the_policy_builds_under_urllib3_1_26(monkeypatch):
+    seen = {}
+
+    class Retry126:
+        def __init__(self, **kwargs):
+            unknown = set(kwargs) - URLLIB3_1_26_RETRY_KWARGS
+            if unknown:
+                raise TypeError(f"unexpected keyword arguments {sorted(unknown)}")
+            seen.update(kwargs)
+
+    monkeypatch.setattr(net, "_CappedRetry", Retry126)
+    net.retry_policy()
+    assert seen["total"] == net.RETRIES
