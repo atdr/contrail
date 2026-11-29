@@ -23,6 +23,7 @@ from contrail.config import (
 )
 from contrail.emissions import get_provider
 from contrail.importers import IMPORTERS, get_importer
+from contrail.importers.flighty_csv import migrate_fallback_keys
 from contrail.models import FlightRecord, UnparsedEvent
 from contrail.passport import DEFAULT_OUTPUT_PATH
 from contrail.passport import render_if_changed as render_passport
@@ -951,6 +952,8 @@ def _sync(args, config: Config) -> int:
     # run would otherwise bump sync_timestamp daily and commit in contrail-gh
     # even when not one figure moved.
     snapshot = [dict(row) for row in existing_rows]
+    # After the snapshot, so a key rewritten here reaches the file.
+    existing_rows = migrate_fallback_keys(existing_rows)
 
     flights, unparsed, vouched = collect(config)
 

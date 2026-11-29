@@ -1658,3 +1658,43 @@ def test_a_source_that_vouched_cancels_its_rows_with_nothing_returned():
 
     assert quiet.cancellations == []
     assert [r["source_id"] for r in vouched.cancellations] == ["t-1"]
+
+
+def test_correcting_an_unparsed_flighty_row_without_an_id_adds_no_row(env, monkeypatch, tmp_path):
+    """atdr/contrail#89: an edited Flighty row has no ID. Correcting its number
+    used to re-key it, and an unparsed row claims no identity, so the old row
+    stayed and a second one was added."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    assert run_sync(["sync"]) == 0
+    write_csv(flighty, [{**row, "Flight": "8001L"}])
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [(r["source_id"], r["emissions_source"]) for r in rows] == [
+        ("row:2019-05-10:LGW-BCN", "unparsed")
+    ]
+
+
+def test_a_row_stored_under_the_old_fallback_key_is_not_duplicated(env, monkeypatch, tmp_path):
+    """The transition the new key costs, absorbed on load: the stored key is
+    rewritten, so the unparsed row is recognised rather than added again."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    assert run_sync(["sync"]) == 0
+
+    stored = read_csv(env / "flight_emissions.csv")
+    stored[0]["source_id"] = "row:2019-05-10-EZY-8001K-LGW-BCN"  # the old fallback
+    write_csv(env / "flight_emissions.csv", stored)
+
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [r["source_id"] for r in rows] == ["row:2019-05-10:LGW-BCN"]

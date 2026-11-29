@@ -172,7 +172,111 @@ def test_a_missing_flighty_id_gets_a_stable_content_id(importer, sample_flighty_
     separate flights mask one another and every sync imports them again."""
     lines = edited(sample_flighty_path, **{"Flight Flighty ID": ""})
 
-    assert only_sfo(importer, lines).source_id == "row:2019-05-17-BAW-286-SFO-LHR"
+    assert only_sfo(importer, lines).source_id == "row:2019-05-17:SFO-LHR"
+
+
+@pytest.mark.parametrize(
+    "correction",
+    [{"Flight": "287"}, {"Airline": "VIR"}, {"Cabin Class": "FIRST"}, {"Flight": "0286"}],
+)
+def test_correcting_a_row_without_an_id_keeps_its_key(importer, sample_flighty_path, correction):
+    """atdr/contrail#89: the key is date and route only, so fixing the number or
+    the airline, or Flighty stripping a leading zero, does not re-key the row.
+    For an unparsed row a new key would be a second row."""
+    lines = edited(sample_flighty_path, **{"Flight Flighty ID": "", **correction})
+
+    assert only_sfo(importer, lines).source_id == "row:2019-05-17:SFO-LHR"
+
+
+def test_an_unparsed_row_without_an_id_is_keyed_on_date_and_route(importer, sample_flighty_path):
+    lines = edited(sample_flighty_path, **{"Flight Flighty ID": "", "Flight": "714K"})
+    unparsed = [i for i in importer.parse(lines) if isinstance(i, UnparsedEvent)]
+
+    assert [e.source_id for e in unparsed if e.source_id.startswith("row:")] == [
+        "row:2019-05-17:SFO-LHR"
+    ]
+
+
+def test_the_same_route_twice_without_ids_is_numbered_in_departure_order(
+    importer, sample_flighty_path
+):
+    """Mirrors openflights_csv: `#2` onwards, by departure rather than file
+    order, so moving a row in the file does not swap the keys."""
+    rows = list(csv.reader(sample_flighty_path.read_text().splitlines()))
+    header, sfo = rows[0], rows[2]
+    at = {column: header.index(column) for column in header}
+
+    evening = list(sfo)
+    evening[at["Flight Flighty ID"]] = ""
+    evening[at["Flight"]] = "284"
+    evening[at["Gate Departure (Scheduled)"]] = "2019-05-17T21:00"
+    morning = list(sfo)
+    morning[at["Flight Flighty ID"]] = ""
+    morning[at["Gate Departure (Scheduled)"]] = "2019-05-17T08:00"
+
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([header, evening, morning])
+    parsed = list(importer.parse(out.getvalue().splitlines(keepends=True)))
+
+    assert [(f.flight_number, f.source_id) for f in parsed] == [
+        ("284", "row:2019-05-17:SFO-LHR#2"),
+        ("286", "row:2019-05-17:SFO-LHR"),
+    ]
+
+
+def test_a_row_without_an_id_or_a_route_keeps_the_legible_fallback(importer, sample_flighty_path):
+    """Nothing stable to key on, so every legible column, as before."""
+    lines = edited(sample_flighty_path, **{"Flight Flighty ID": "", "To": ""})
+    unparsed = [i for i in importer.parse(lines) if isinstance(i, UnparsedEvent)]
+
+    assert [e.source_id for e in unparsed if e.source_id.startswith("row:")] == [
+        "row:2019-05-17-BAW-286-SFO-?"
+    ]
+
+
+def test_old_fallback_keys_are_migrated_to_date_and_route():
+    """The transition: a row stored under the old key would otherwise be
+    reported under a new one once, and an unparsed row duplicated."""
+    from contrail.importers.flighty_csv import migrate_fallback_keys
+
+    rows = [
+        {"source": "flighty_csv", "source_id": "row:2019-05-17-BAW-286-sfo-LHR"},
+        {
+            "source": "tripit_ical",
+            "source_id": "t",
+            "also_seen_as": "flighty_csv:row:2019-05-17-BAW-286-sfo-LHR",
+        },
+        {"source": "flighty_csv", "source_id": "row:2019-05-17-BAW-286-SFO-?"},
+        {"source": "flighty_csv", "source_id": "uuid-1"},
+        {"source": "openflights_csv", "source_id": "row:2019-05-17-BAW-286-SFO-LHR"},
+    ]
+
+    migrated = migrate_fallback_keys(rows)
+
+    assert [r["source_id"] for r in migrated] == [
+        "row:2019-05-17:SFO-LHR",
+        "t",
+        "row:2019-05-17-BAW-286-SFO-?",  # no route: the fallback is unchanged
+        "uuid-1",
+        "row:2019-05-17-BAW-286-SFO-LHR",  # another importer's key is not Flighty's
+    ]
+    assert migrated[1]["also_seen_as"] == "flighty_csv:row:2019-05-17:SFO-LHR"
+    assert migrate_fallback_keys(migrated) == migrated
+
+
+def test_old_keys_sharing_a_date_and_route_are_left_alone():
+    """Which one is `#2` depends on departure order in the export, which the
+    stored rows cannot always say, so an ambiguous pair keeps its old keys."""
+    from contrail.importers.flighty_csv import migrate_fallback_keys
+
+    rows = [
+        {"source": "flighty_csv", "source_id": "row:2019-05-17-BAW-286-SFO-LHR"},
+        {"source": "flighty_csv", "source_id": "row:2019-05-17-BAW-284-SFO-LHR"},
+        {"source": "flighty_csv", "source_id": "row:2019-05-18-BAW-286-SFO-LHR"},
+        {"source": "flighty_csv", "source_id": "row:2019-05-18:SFO-LHR"},
+    ]
+
+    assert migrate_fallback_keys(rows) == rows
 
 
 # -- identity -----------------------------------------------------------------
