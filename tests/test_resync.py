@@ -1145,3 +1145,30 @@ def test_the_warning_explains_why_and_points_at_the_source(capsys):
 
     assert "departure times differ" in err
     assert "remove the duplicate entry in flighty_csv" in err
+
+
+def test_only_the_member_that_blocks_a_fold_is_reported():
+    """07:00 BA1432 absorbs an untimed BA1432; 07:00 BA1462 is then kept apart
+    because of the untimed one. The 07:00 pair agrees and is not a clash."""
+    timed = flighty_at("u1", 7)
+    untimed = other(source_id="u2", flight_number="1432")
+    third = flighty_at("u3", 7, number="1462")
+
+    _, _, apart = _collapse(_dedup([timed, untimed, third]))
+
+    assert [(a.key, b.key) for a, b in apart] == [("flighty_csv:u2", "flighty_csv:u3")]
+
+
+def test_a_pair_already_in_the_file_through_an_alias_is_not_reported_again():
+    """Both flights are already stored, one under another source's row that
+    lists it in also_seen_as. Nothing is added, so there is nothing to warn of."""
+    stored = [
+        timed_row("flighty_csv", "u1", 7),
+        timed_row("tripit_ical", "t-2", 17, number="1462", also_seen_as="flighty_csv:u2"),
+    ]
+    feed = [flighty_at("u1", 7), flighty_at("u2", 17, number="1462")]
+
+    plan = reconcile(stored, feed, [], NOW)
+
+    assert plan.new_flights == []
+    assert plan.kept_apart == []
