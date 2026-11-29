@@ -166,6 +166,8 @@ class FlightyCSVImporter:
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()
+        # See ``Importer``: an export found vouches, a path matching none does not.
+        self.vouched = False
 
     def fetch(self, config: dict) -> Iterable[FlightRecord | UnparsedEvent]:
         path = config.get("path") or config.get("csv_path")
@@ -177,7 +179,9 @@ class FlightyCSVImporter:
         if "airline_lookup" in config:
             self.resolver.lookup = bool(config["airline_lookup"])
 
-        for export in export_files(str(path)):
+        exports = export_files(str(path))
+        self.vouched = bool(exports)
+        for export in exports:
             with open(export, newline="", encoding="utf-8-sig") as f:
                 yield from self.parse(f)
 

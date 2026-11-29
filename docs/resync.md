@@ -194,9 +194,15 @@ exactly. The cost of the clash is double counting, not a wrong figure.
   what bypasses the no-downgrade guard, which would replace a whole file of exact
   figures with route averages and then freeze them that way.
 
-- **Only a source that returned something may cancel its own rows.** With several
-  sources configured, one silently empty source would otherwise cancel every
-  flight it owns while the others kept a global guard happy. Granularity is the
+- **Only a source that returned something, or vouched for its emptiness, may
+  cancel its own rows.** With several sources configured, one silently empty
+  source would otherwise cancel every flight it owns while the others kept a
+  global guard happy. An importer vouches (its `vouched` attribute, read by
+  `cli.collect`) when it was really read: `tripit_ical` when the body parsed as
+  a `VCALENDAR`, `flighty_csv` and `openflights_csv` when the path matched at
+  least one export. Without that, cancelling the last upcoming flight in a feed
+  could never be recorded, since the feed then returns no records at all.
+  Granularity is the
   importer id, so two sources of the same _type_ still cannot be told apart —
   known, not solved; it needs a per-source identity in the row
   ([#10](https://github.com/atdr/contrail/issues/10)).
@@ -208,8 +214,18 @@ exactly. The cost of the clash is double counting, not a wrong figure.
   raising, so "this source returned nothing" is now an ordinary state instead of
   a hard failure.
 
-- **A feed yielding no flights at all refuses to cancel anything** and exits
-  non-zero. `--dry-run` is exempt: it can neither write nor cancel.
+- **A run in which no source returned or vouched for anything refuses to cancel
+  anything** and exits non-zero. `--dry-run` is exempt: it can neither write nor
+  cancel. A quiet stretch, where TripIt vouches for an empty calendar and nothing
+  upcoming is stored from it, is an ordinary successful run.
+
+- **A source that vouched but returned nothing cancels at most two upcoming rows**
+  (`cli.EMPTY_SOURCE_CANCEL_LIMIT`) unless the sync is run with `--force`; past
+  that the run refuses, writes nothing and names `--force`. A dry run reports the
+  refusal and exits 0. The cap exists for an open question: whether a revoked
+  TripIt URL returns an error or a valid empty calendar. Two admits a cancelled
+  return trip, the usual shape of a last trip, and a wrong cancellation of an
+  open row keeps its figures and is restored if the flight reappears.
 
 - **The file is written only when content actually changed.** Re-pricing runs
   unconditionally, so `_merge_row` keeps the original `sync_timestamp` on a no-op

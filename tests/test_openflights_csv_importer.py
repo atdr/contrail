@@ -300,3 +300,11 @@ def test_a_route_flown_twice_in_a_day_reaches_the_log_twice(importer):
         "2019-03-04:LHR-EDI#2",
     ]
     assert plan.collapsed == []
+
+
+def test_a_backup_found_vouches_and_no_backup_does_not(tmp_path, importer, sample_openflights_path):
+    assert list(importer.fetch({"path": str(tmp_path)})) == []
+    assert importer.vouched is False
+
+    list(importer.fetch({"path": str(sample_openflights_path)}))
+    assert importer.vouched is True

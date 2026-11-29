@@ -51,10 +51,26 @@ def _grams_to_kg(grams) -> str:
     return "" if grams is None else str(round(grams / 1000, 3))
 
 
-def collect(config: Config) -> tuple[list[FlightRecord], list[UnparsedEvent]]:
-    """Run every configured source and return what they found."""
+# How many upcoming rows a source that vouched but returned nothing may cancel
+# in one run without ``--force``. An empty but valid calendar is how cancelling
+# the last trip in a feed looks, and also, possibly, how a revoked TripIt URL
+# looks (atdr/contrail#105 has the open question). Two lets a cancelled return
+# trip through, the usual shape of a last trip, while a revoked URL on an
+# account with more travel booked still fails loudly. A wrong cancellation of
+# an open row keeps its figures and is restored when the flight reappears, so
+# the cap bounds a quiet mistake rather than a permanent one.
+EMPTY_SOURCE_CANCEL_LIMIT = 2
+
+
+def collect(config: Config) -> tuple[list[FlightRecord], list[UnparsedEvent], set[str]]:
+    """Run every configured source and return what they found.
+
+    Also the importers that vouched for what they returned, emptiness included
+    (see ``Importer``). A source that raised never gets that far.
+    """
     flights: list[FlightRecord] = []
     unparsed: list[UnparsedEvent] = []
+    vouched: set[str] = set()
 
     for source_config in config.require_importers():
         type_name = source_config.get("type")
@@ -67,8 +83,10 @@ def collect(config: Config) -> tuple[list[FlightRecord], list[UnparsedEvent]]:
                 flights.append(item)
             else:
                 unparsed.append(item)
+        if getattr(importer, "vouched", False):
+            vouched.add(importer.id)
 
-    return flights, unparsed
+    return flights, unparsed, vouched
 
 
 def _dedup(items) -> dict:
@@ -279,11 +297,14 @@ class Reconciliation:
         )
 
 
-def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
+def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Reconciliation:
     """Work out what changes against what is already stored.
 
     Three outcomes per stored row: unknown to us (new), already departed
     (frozen, never touched), or still upcoming (open, and contrail's to correct).
+
+    ``vouched`` names the importers that were really read this run, whatever
+    they found (``collect``).
     """
     plan = Reconciliation()
     by_key = {row_key(row): row for row in existing_rows}
@@ -339,11 +360,13 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
         | {key for flight in feed_flights.values() for key in flight.also_seen}
     )
 
-    # Only an importer that actually returned something this run may have its
-    # rows cancelled. Otherwise one silently empty feed — a rotated URL, a
-    # source removed from the config — would cancel all of its flights while
-    # other sources kept the global guard happy.
-    contributing = {item.source for item in list(flights) + list(unparsed)}
+    # Only an importer that returned something this run, or vouched that its
+    # nothing is real, may have its rows cancelled. Otherwise one silently
+    # empty source — a path matching no export, a source removed from the
+    # config — would cancel all of its flights while other sources kept the
+    # global guard happy. Vouching is what lets cancelling the last upcoming
+    # flight in a feed be recorded at all; ``_sync`` caps how much it may cancel.
+    contributing = {item.source for item in list(flights) + list(unparsed)} | set(vouched)
 
     for key, flight in feed_flights.items():
         # Every key this record answers to, not just its own: collapsing folded
@@ -929,13 +952,13 @@ def _sync(args, config: Config) -> int:
     # even when not one figure moved.
     snapshot = [dict(row) for row in existing_rows]
 
-    flights, unparsed = collect(config)
+    flights, unparsed, vouched = collect(config)
 
-    # A feed that yields nothing is far more likely to be broken than to mean
-    # every trip was called off, and acting on it would mark the lot cancelled.
-    # A dry run cannot cancel anything, and inspecting a feed that legitimately
-    # holds no flights is precisely what it is for, so let that through.
-    if not flights and not unparsed and existing_rows and not args.dry_run:
+    # A feed that yields nothing, and that no source vouched for, is far more
+    # likely to be broken than to mean every trip was called off. A dry run
+    # cannot cancel anything, and inspecting a feed that legitimately holds no
+    # flights is precisely what it is for, so let that through.
+    if not flights and not unparsed and not vouched and existing_rows and not args.dry_run:
         print(
             "The feed returned no flights at all, which usually means a broken or "
             "expired feed URL rather than a genuinely empty calendar.\n"
@@ -945,7 +968,28 @@ def _sync(args, config: Config) -> int:
         return 1
 
     now = _now()
-    plan = reconcile(existing_rows, flights, unparsed, now)
+    plan = reconcile(existing_rows, flights, unparsed, now, vouched)
+
+    # A source that vouched but returned nothing may still be a revoked URL
+    # serving a valid empty calendar, so it cancels only a little on its own.
+    returned = {item.source for item in [*flights, *unparsed]}
+    for source in sorted(vouched - returned):
+        count = sum(1 for row in plan.cancellations if row.get("source") == source)
+        if count <= EMPTY_SOURCE_CANCEL_LIMIT or args.force:
+            continue
+        print(
+            f"{source} was read and holds no flights at all, which would cancel {count} "
+            "upcoming flight(s). A revoked or replaced feed URL can look exactly like this.\n"
+            + (
+                "A real sync would refuse."
+                if args.dry_run
+                else "Refusing to cancel anything. Nothing was written."
+            )
+            + " If those flights really were all called off, run the sync again with --force.",
+            file=sys.stderr,
+        )
+        if not args.dry_run:
+            return 1
 
     if not plan:
         print("No new or changed flights found.")
@@ -1173,6 +1217,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--csv-path",
         metavar="PATH",
         help=f"where to write the log (default: ./{DEFAULT_CSV_PATH})",
+    )
+    sync.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            f"let a source that holds no flights cancel more than "
+            f"{EMPTY_SOURCE_CANCEL_LIMIT} upcoming ones"
+        ),
     )
     # A dry run writes nothing, so there is no saved log to build a page from.
     after = sync.add_mutually_exclusive_group()

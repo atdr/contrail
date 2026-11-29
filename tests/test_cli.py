@@ -323,16 +323,98 @@ def test_a_departed_flight_leaving_the_feed_is_left_alone(env, monkeypatch):
     assert still_there["emissions_kg_actual"] == "100.0"
 
 
-def test_an_empty_feed_refuses_to_cancel_anything(env, monkeypatch, capsys):
-    """A feed returning nothing is a broken feed, not a cancelled life."""
+def test_a_feed_that_is_not_a_calendar_refuses_to_cancel_anything(env, monkeypatch, capsys):
+    """A body that does not parse as a calendar vouches for nothing: a broken
+    feed, not a cancelled life."""
     run_sync(["sync", "--csv-path", "out.csv"])
+    before = (env / "out.csv").read_text()
+
+    broken = env / "broken.ics"
+    broken.write_text("BEGIN:VEVENT\r\nEND:VEVENT\r\n")
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(broken))
+    assert main(["sync", "--csv-path", "out.csv"]) == 1
+
+    assert (env / "out.csv").read_text() == before
+    assert "Refusing to cancel" in capsys.readouterr().err
+
+
+def test_cancelling_the_last_trip_in_the_feed_is_recorded(env, monkeypatch, capsys):
+    """atdr/contrail#105. The feed is a valid calendar with no flights left in
+    it: the fixture's two upcoming flights were called off, a return trip."""
+    run_sync(["sync", "--csv-path", "out.csv"])
+    before_total = total_kg(read_csv(env / "out.csv"))
+
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(doctored_feed(env, drop_all=True)))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = read_csv(env / "out.csv")
+    assert sorted(r["flight_date"] for r in rows if r["status"] == "cancelled") == [
+        "2026-09-20",
+        "2026-11-18",
+    ]
+    assert total_kg(rows) == before_total - 200.0
+    assert "marking cancelled" in capsys.readouterr().out
+
+
+def add_upcoming_row(path, source_id="extra-upcoming"):
+    rows = read_csv(path)
+    extra = {**next(r for r in rows if r["source_id"] == UPCOMING_UID), "source_id": source_id}
+    extra["flight_date"], extra["departure_time"] = "2026-10-01", "2026-10-01T07:30:00+00:00"
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows([*rows, extra])
+
+
+def test_an_empty_calendar_cancelling_too_much_refuses(env, monkeypatch, capsys):
+    """A revoked feed URL might return a valid empty calendar. More upcoming
+    flights than the cap from a source that returned nothing is refused, as
+    before, and the message names the way through."""
+    run_sync(["sync", "--csv-path", "out.csv"])
+    add_upcoming_row(env / "out.csv")
     before = (env / "out.csv").read_text()
 
     monkeypatch.setenv("TRIPIT_ICAL_URL", str(doctored_feed(env, drop_all=True)))
     assert main(["sync", "--csv-path", "out.csv"]) == 1
 
     assert (env / "out.csv").read_text() == before
-    assert "Refusing to cancel" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "would cancel 3 upcoming flight(s)" in err
+    assert "--force" in err
+
+
+def test_force_lets_an_empty_calendar_cancel_them_all(env, monkeypatch):
+    run_sync(["sync", "--csv-path", "out.csv"])
+    add_upcoming_row(env / "out.csv")
+
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(doctored_feed(env, drop_all=True)))
+    assert run_sync(["sync", "--csv-path", "out.csv", "--force"]) == 0
+
+    assert len([r for r in read_csv(env / "out.csv") if r["status"] == "cancelled"]) == 3
+
+
+def test_a_dry_run_says_a_real_sync_would_refuse(env, monkeypatch, capsys):
+    run_sync(["sync", "--csv-path", "out.csv"])
+    add_upcoming_row(env / "out.csv")
+
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(doctored_feed(env, drop_all=True)))
+    assert run_sync(["sync", "--csv-path", "out.csv", "--dry-run"]) == 0
+
+    assert "A real sync would refuse" in capsys.readouterr().err
+
+
+def test_a_quiet_stretch_is_a_green_run(env, monkeypatch, capsys):
+    """Months without travel empty TripIt's feed. With nothing upcoming stored
+    from it, there is nothing to cancel and nothing wrong."""
+    monkeypatch.setattr("contrail.cli._now", lambda: datetime(2026, 12, 1, tzinfo=UTC))
+    run_sync(["sync", "--csv-path", "out.csv"])  # every fixture flight now past
+    before = (env / "out.csv").read_text()
+
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(doctored_feed(env, drop_all=True)))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    assert (env / "out.csv").read_text() == before
+    assert "Refusing" not in capsys.readouterr().err
 
 
 def test_a_hand_edited_future_row_is_corrected_back(env):
@@ -1236,9 +1318,9 @@ def test_sync_passport_skips_a_log_with_no_flights(env, monkeypatch, capsys):
 
 def test_sync_passport_is_not_attempted_when_the_sync_fails(env, monkeypatch):
     run_sync(["sync"])
-    feed = env / "empty.ics"
-    feed.write_text(EMPTY_FEED)
-    monkeypatch.setenv("TRIPIT_ICAL_URL", str(feed))  # refused: looks like a broken feed
+    feed = env / "broken.ics"
+    feed.write_text("BEGIN:VEVENT\r\nEND:VEVENT\r\n")
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(feed))  # refused: not a calendar at all
 
     with patch("contrail.cli._write_passport") as write:
         assert run_sync(["sync", "--passport"]) == 1
@@ -1563,3 +1645,16 @@ def test_a_departed_flight_its_export_calls_off_leaves_the_total(env, monkeypatc
     assert rows["uuid-2"]["status"] == ""
     assert [f.key for f in FakeProvider.seen] == ["flighty_csv:uuid-2"]
     assert "called off by their own source" in capsys.readouterr().out
+
+
+def test_a_source_that_vouched_cancels_its_rows_with_nothing_returned():
+    """atdr/contrail#105: with a Flighty export alongside, TripIt's empty but
+    valid calendar used to leave its one upcoming row counted."""
+    row = upcoming(source_id="t-1")
+    history = replace(record(source="flighty_csv", source_id="f"), flight_date=date(2019, 5, 1))
+
+    quiet = reconcile([row], [history], [], FROZEN_NOW)
+    vouched = reconcile([row], [history], [], FROZEN_NOW, vouched={"tripit_ical"})
+
+    assert quiet.cancellations == []
+    assert [r["source_id"] for r in vouched.cancellations] == ["t-1"]
