@@ -363,14 +363,15 @@ class TIMEmissionsProvider:
         results: dict[str, dict] = {}
 
         # Dedup markets to minimize calls: many flights often share one route.
-        market_to_keys: dict[tuple[str, str], list[str]] = {}
+        market_to_flights: dict[tuple[str, str], list[FlightRecord]] = {}
         for f in flights:
-            market_to_keys.setdefault((f.origin, f.destination), []).append(f.key)
+            market_to_flights.setdefault((f.origin, f.destination), []).append(f)
 
-        markets = list(market_to_keys)
+        markets = list(market_to_flights)
+        refused: list[tuple[str, str]] = []
         for i in range(0, len(markets), BATCH_SIZE):
-            for market, entry in self._post_typical(markets[i : i + BATCH_SIZE]).items():
-                for key in market_to_keys[market]:
+            for market, entry in self._post_typical(markets[i : i + BATCH_SIZE], refused).items():
+                for key in (f.key for f in market_to_flights[market]):
                     # There is no detailed variant of this endpoint, so a
                     # route-average row gets the figures and the dataset version
                     # and nothing more.
@@ -378,14 +379,22 @@ class TIMEmissionsProvider:
                         **entry,
                         "request": {"origin": market[0], "destination": market[1]},
                     }
+        # Name every flight on a refused route, not only the route: several
+        # flights can share one, and each is a row someone has to find.
+        for market in refused:
+            for f in market_to_flights[market]:
+                _report(f"  TIM refused the route average for {_describe_flight(f)}.")
         return results
 
-    def _post_typical(self, chunk: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+    def _post_typical(
+        self, chunk: list[tuple[str, str]], refused: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], dict]:
         """The route-average endpoint, narrowing in on any market it refuses.
 
         Like the detailed endpoint, one bad entry is enough for TIM to refuse
         the whole batch. Split and retry, and the single market at fault gets no
-        entry, so its flights are recorded as ``no_data``.
+        entry, so its flights are recorded as ``no_data``. Each such market is
+        appended to ``refused``, for the caller to report flight by flight.
         """
         body = {"markets": [{"origin": o, "destination": d} for o, d in chunk]}
         try:
@@ -394,11 +403,13 @@ class TIMEmissionsProvider:
             if not _is_refusal(exc):
                 raise
             if len(chunk) == 1:
-                origin, destination = chunk[0]
-                _report(f"  TIM refused the route average for {origin}-{destination}.")
+                refused.append(chunk[0])
                 return {}
             half = len(chunk) // 2
-            return {**self._post_typical(chunk[:half]), **self._post_typical(chunk[half:])}
+            return {
+                **self._post_typical(chunk[:half], refused),
+                **self._post_typical(chunk[half:], refused),
+            }
 
         model_version = _format_model_version(data.get("modelVersion"))
         asked = set(chunk)

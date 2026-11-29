@@ -646,7 +646,8 @@ def test_a_flight_refused_everywhere_is_no_data(capsys):
     assert results["tripit_ical:uid-1"].method == "no_data"
     err = capsys.readouterr().err
     assert "XX101 AAA-BBB 2026-03-04" in err
-    assert "AAA-BBB" in err.splitlines()[-1]  # the market is reported as well
+    # The route average was refused too, and says so for the same flight.
+    assert "route average for XX101 AAA-BBB 2026-03-04" in err.splitlines()[-1]
 
 
 def test_a_refused_market_is_narrowed_down_rather_than_failing_the_batch(capsys):
@@ -658,7 +659,12 @@ def test_a_refused_market_is_narrowed_down_rather_than_failing_the_batch(capsys)
             "typical": lambda body: typical_for(body, bad_markets={("CCC", "DDD")}),
         }
     )
-    flights = [flight(1, "AAA", "BBB"), flight(2, "CCC", "DDD"), flight(3, "EEE", "FFF")]
+    flights = [
+        flight(1, "AAA", "BBB"),
+        flight(2, "CCC", "DDD"),
+        flight(3, "EEE", "FFF"),
+        flight(4, "CCC", "DDD"),
+    ]
     with patch("contrail.emissions.tim.requests.post", post):
         results = TIMEmissionsProvider("key").compute(flights, now=BEFORE_DEPARTURE)
 
@@ -667,8 +673,11 @@ def test_a_refused_market_is_narrowed_down_rather_than_failing_the_batch(capsys)
     assert results["tripit_ical:uid-2"].method == "no_data"
     assert results["tripit_ical:uid-3"].method == "typical_route_average"
     assert results["tripit_ical:uid-3"].model_version == "3.0.0+20260814"
+    assert results["tripit_ical:uid-4"].method == "no_data"
     err = capsys.readouterr().err
-    assert "CCC-DDD" in err
+    # Each flight on the refused route is named, so each row can be found.
+    assert "XX102 CCC-DDD 2026-03-04" in err
+    assert "XX104 CCC-DDD 2026-03-04" in err
     assert "AAA-BBB" not in err and "EEE-FFF" not in err
 
 
