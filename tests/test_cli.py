@@ -1531,6 +1531,9 @@ def test_a_departed_flight_its_export_calls_off_leaves_the_total(env, monkeypatc
         "2026-08-20,BAW,1462,LHR,EDI,false,2026-08-20T17:00,"
         "2026-08-20T18:25,ECONOMY,uuid-2\n"
     )
+    assert run_sync(["sync", "--csv-path", "out.csv", "--dry-run"]) == 0
+    assert "(called off by flighty_csv after departure)" in capsys.readouterr().out
+
     assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
 
     rows = {r["source_id"]: r for r in read_csv(env / "out.csv")}
