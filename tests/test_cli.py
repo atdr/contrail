@@ -1014,7 +1014,7 @@ def test_a_half_parsed_record_is_folded_into_nothing():
     b = record(source_id="2", destination="")
     assert a.identity is None
 
-    survivors, collapsed = _collapse(keyed(a, b))
+    survivors, collapsed, _ = _collapse(keyed(a, b))
 
     assert len(survivors) == 2
     assert collapsed == []
@@ -1026,7 +1026,7 @@ def test_a_link_already_recorded_is_not_recorded_twice():
     winner = record(source_id="1", also_seen=["flighty_csv:dup"])
     loser = record(source="flighty_csv", source_id="dup")
 
-    survivors, collapsed = _collapse(keyed(winner, loser))
+    survivors, collapsed, _ = _collapse(keyed(winner, loser))
 
     assert list(survivors) == ["tripit_ical:1"]
     assert len(collapsed) == 1

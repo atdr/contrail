@@ -54,8 +54,10 @@ BACKFILL_FIELDS = ("cabin_class_known", "aircraft_type", "flight_reason")
 # Route and date, deliberately not the flight number. One number can be two legs
 # on one day — BA16 flies SYD-SIN-LHR, and they can be different cabins — so
 # matching on the number would fold two flights into one and lose an emissions
-# figure. Two flights on the same route on the same calendar day, on the other
-# hand, is a thing one person cannot do.
+# figure. Between two sources the identity settles it. Within one source it
+# does not: a route can be flown twice in a day, out in the morning and again in
+# the evening, so two of one source's entries sharing an identity are one flight
+# only on the evidence :func:`same_flight` asks for.
 IDENTITY_FIELDS = ("flight_date", "origin", "destination")
 
 # How good a figure is, so a transient miss can never downgrade a stored one.
@@ -179,6 +181,71 @@ def differences(row: dict, flight: FlightRecord) -> list[str]:
         for field in FEED_FIELDS
         if field in row and stated(view, field) and (row.get(field) or "") != view[field]
     ]
+
+
+def _numbers(*pairs) -> frozenset[tuple[str, str]]:
+    """Carrier and number pairs, compared as TIM reads a number: as an integer."""
+    return frozenset(
+        ((carrier or "").strip().upper(), (number or "").strip().lstrip("0"))
+        for carrier, number in pairs
+        if (number or "").strip()
+    )
+
+
+def flight_marks(flight: FlightRecord) -> tuple[datetime | None, frozenset]:
+    """What :func:`same_flight` reads from a record: its departure and numbers."""
+    departure = flight.departure_time
+    return (
+        departure if departure is not None and departure.tzinfo is not None else None,
+        _numbers(
+            (flight.carrier_code, flight.flight_number),
+            (flight.pricing_carrier_code, flight.pricing_flight_number),
+        ),
+    )
+
+
+def row_marks(row: dict) -> tuple[datetime | None, frozenset]:
+    """The same, from a stored row."""
+    carrier, number = row.get("carrier_code"), row.get("flight_number")
+    return (
+        row_departure(row),
+        _numbers(
+            (carrier, number),
+            (
+                row.get("operating_carrier_code") or carrier,
+                row.get("operating_flight_number") or number,
+            ),
+        ),
+    )
+
+
+def same_numbers(a: tuple, b: tuple) -> bool:
+    """Whether two entries share a flight number, marketing or operating."""
+    return bool(a[1] & b[1])
+
+
+def same_flight(a: tuple, b: tuple) -> bool:
+    """Whether two entries from **one source** on one route and day are one flight.
+
+    Only on positive evidence. A source listing a codeshare twice, under the
+    marketing and the operating number, is the case to fold; a route flown
+    twice in a day is the case to keep apart. Two signals tell them apart:
+
+    - **The same departure, when both state one.** A codeshare listed twice
+      shares its schedule, and a repeated route cannot. When both state a time
+      it decides, whatever the numbers say: a diversion flown again keeps its
+      number but not its departure.
+    - **Otherwise, a shared number**: one entry's number equal to the other's,
+      or to its operating number.
+
+    Failing both they are two flights. Keeping a pair apart wrongly leaves two
+    visible rows, which the run reports; folding wrongly loses a figure and
+    possibly a cabin, silently. ``a`` and ``b`` come from :func:`flight_marks`
+    or :func:`row_marks`.
+    """
+    if a[0] is not None and b[0] is not None:
+        return a[0] == b[0]
+    return same_numbers(a, b)
 
 
 def is_better(new_method: str, existing_method: str) -> bool:

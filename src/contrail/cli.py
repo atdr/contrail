@@ -82,30 +82,31 @@ def _dedup(items) -> dict:
 def _one_flight(a: FlightRecord, b: FlightRecord) -> bool:
     """Whether two records sharing an identity really are the same flight.
 
-    Route and date normally settle it. The exception is a disagreement about
-    cancellation, where one identity covers two quite different situations:
+    **Two sources**: route and date settle it, even when they disagree about
+    cancellation. One reading is simply stale, and the cancellation stands, or
+    else which source sits first in the config would decide whether a called-off
+    flight counts. Sources are the discriminator rather than the flight number,
+    because two sources legitimately label one flight differently: on a
+    codeshare, TripIt may say ``IB3643`` where a Flighty export says ``BA458``.
 
-    - **One source, two different flight numbers.** A flight called off and
-      rebooked the same day on the same route. Two flights, one of them actually
-      flown, and folding them would put the cancellation on the one that flew and
-      zero it out for good.
-    - **Anything else.** One reading of one flight is simply stale — two sources
-      disagreeing, or one source listing the same flight twice. Folding is right,
-      and the cancellation stands, or else which source sits first in the config
-      would decide whether a called-off flight counts.
-
-    Sources are the discriminator rather than the flight number alone, because
-    two sources legitimately label one flight differently: on a codeshare, TripIt
-    may say ``IB3643`` where a Flighty export says ``BA458``.
+    **One source**: only on positive evidence, ``resync.same_flight``. A route
+    can be flown twice in a day, and folding the second flight into the first
+    loses its figure. A disagreement about cancellation tightens that to a shared
+    number, whatever the times say: a flight called off and rebooked the same day
+    on the same route is two flights, one of them actually flown, and folding
+    them would put the cancellation on the one that flew and zero it out for good.
     """
-    if a.cancelled == b.cancelled:
-        return True
     if a.source != b.source:
         return True
-    return (a.carrier_code, a.flight_number) == (b.carrier_code, b.flight_number)
+    marks_a, marks_b = resync.flight_marks(a), resync.flight_marks(b)
+    if a.cancelled != b.cancelled:
+        return resync.same_numbers(marks_a, marks_b)
+    return resync.same_flight(marks_a, marks_b)
 
 
-def _collapse(flights: dict) -> tuple[dict, list[tuple[FlightRecord, FlightRecord]]]:
+def _collapse(
+    flights: dict,
+) -> tuple[dict, list[tuple[FlightRecord, FlightRecord]], list[tuple[FlightRecord, FlightRecord]]]:
     """Fold records that are the same flight into one, keeping the first.
 
     Two sources reporting the same flight is the ordinary case; one source
@@ -113,32 +114,52 @@ def _collapse(flights: dict) -> tuple[dict, list[tuple[FlightRecord, FlightRecor
     the marketing and the operating number. Either way it is one flight, one
     emissions figure and one row.
 
+    A record joins a survivor only if it is one flight with *every* record
+    already folded into it (``_one_flight``), not just the survivor. Otherwise a
+    second source could carry one source's two flights into a single row: TripIt
+    knows the morning LHR-EDI, Flighty the morning and the evening one, and the
+    evening one would join TripIt's because TripIt is a different source.
+
     The winner takes anything the loser knew and it didn't, and records the
     loser's key so the two can still be joined back together. First wins, so the
     order sources appear in the config decides — deterministic, and the earlier
     source stays the one that owns its rows.
 
-    Returns the surviving records and the pairs collapsed, so the run can say so
-    out loud rather than quietly dropping a flight someone can see in their file.
+    Returns the surviving records, the pairs collapsed, and the pairs of one
+    source's records kept apart for want of evidence that they are one flight,
+    so the run can say so out loud rather than quietly dropping a flight someone
+    can see in their file or quietly counting one twice.
     """
-    by_identity: dict[tuple, FlightRecord] = {}
+    by_identity: dict[tuple, list[FlightRecord]] = {}
+    members: dict[str, list[FlightRecord]] = {}
     survivors: dict = {}
     collapsed: list[tuple[FlightRecord, FlightRecord]] = []
+    apart: list[tuple[FlightRecord, FlightRecord]] = []
 
     for key, flight in flights.items():
         identity = flight.identity
-        winner = by_identity.get(identity) if identity else None
-        if winner is not None and not _one_flight(winner, flight):
-            winner = None
+        # A record that counts is tried before one that doesn't, so a
+        # cancellation seen first can't stop the flight that replaced it from
+        # matching whatever comes next. Stable, so otherwise first wins.
+        candidates = sorted(by_identity.get(identity, []), key=lambda w: w.cancelled)
+        winner = next(
+            (w for w in candidates if all(_one_flight(m, flight) for m in members[w.key])),
+            None,
+        )
         if winner is None:
-            # A record that counts takes the identity over one that doesn't, so a
-            # cancellation seen first can't stop the flight that replaced it from
-            # matching whatever comes next.
-            if identity and (identity not in by_identity or by_identity[identity].cancelled):
-                by_identity[identity] = flight
+            if identity:
+                apart += [
+                    (m, flight)
+                    for w in candidates
+                    for m in members[w.key]
+                    if m.source == flight.source and not (m.cancelled or flight.cancelled)
+                ]
+                by_identity.setdefault(identity, []).append(flight)
+            members[key] = [flight]
             survivors[key] = flight
             continue
 
+        members[winner.key].append(flight)
         collapsed.append((winner, flight))
         if flight.key not in winner.also_seen:
             winner.also_seen.append(flight.key)
@@ -159,7 +180,7 @@ def _collapse(flights: dict) -> tuple[dict, list[tuple[FlightRecord, FlightRecor
         # cancellation from either is about this flight and has to survive.
         winner.cancelled = winner.cancelled or flight.cancelled
 
-    return survivors, collapsed
+    return survivors, collapsed, apart
 
 
 def _through_conflicts(flights: dict, rows: dict) -> list[tuple[str, list[FlightRecord], tuple]]:
@@ -224,6 +245,9 @@ class Reconciliation:
         # and whether linking it changes the row's ``also_seen_as``.
         self.unparsed_links: list[tuple[dict, UnparsedEvent, bool]] = []
         self.collapsed: list[tuple[FlightRecord, FlightRecord]] = []  # kept, folded in
+        # One source's two records on one route and day, kept as two flights
+        # because nothing says they are one. Only pairs this run adds a row for.
+        self.kept_apart: list[tuple[FlightRecord, FlightRecord]] = []
         self.conflicts: list[tuple[str, list[FlightRecord], tuple]] = []
         # A new flight, and another source's flight on the same route a day
         # either side: (new, the other's label, the other's source).
@@ -284,16 +308,21 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
     # whether or not it has departed, so it claims nothing either. Otherwise a
     # same day rebooking on the same route is filed against the flight that
     # never flew, and the one actually taken has no row of its own.
-    by_identity = {
-        identity: row
-        for row in existing_rows
-        if (identity := resync.identity(row))
-        and not resync.is_cancelled(row)
-        and row.get("emissions_source") != "unparsed"
-        and row_key(row) not in calls_off
-    }
+    #
+    # Several rows may share an identity, a route one source reports flown twice
+    # in a day, so each identity holds a list and ``_stored_owner`` chooses.
+    by_identity: dict[tuple, list[dict]] = {}
+    for row in existing_rows:
+        if (
+            (identity := resync.identity(row))
+            and not resync.is_cancelled(row)
+            and row.get("emissions_source") != "unparsed"
+            and row_key(row) not in calls_off
+        ):
+            by_identity.setdefault(identity, []).append(row)
 
-    feed_flights, plan.collapsed = _collapse(deduped)
+    feed_flights, plan.collapsed, apart = _collapse(deduped)
+    plan.kept_apart = [(a, b) for a, b in apart if a.key not in by_key or b.key not in by_key]
     plan.conflicts = _through_conflicts(feed_flights, by_identity)
     # A key that parsed is a key that parsed: never also queue it as unparsed,
     # or it would be written twice under one dedup key and the priced flight
@@ -328,7 +357,7 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
             # under whichever source found it first. That source keeps the row;
             # this one fills in blanks and leaves its key behind to be joined on.
             owner = (
-                by_identity.get(flight.identity)
+                _stored_owner(by_identity.get(flight.identity, []), flight)
                 if flight.identity and not flight.cancelled
                 else None
             )
@@ -378,6 +407,28 @@ def reconcile(existing_rows, flights, unparsed, now) -> Reconciliation:
     return plan
 
 
+def _stored_owner(rows: list[dict], flight: FlightRecord) -> dict | None:
+    """Which stored row on a flight's route and day, if any, is this flight.
+
+    A row already linked to one of the record's keys is that row. Otherwise the
+    first row whose sources do not already include the record's: that is the
+    cross source rule, one identity, one flight. A row that already speaks for
+    the record's source, its own or through ``also_seen_as``, is the same flight
+    only on the evidence ``resync.same_flight`` asks for, or the second flight
+    of a route flown twice in a day is filed against the first.
+    """
+    keys = {flight.key, *flight.also_seen}
+    if row := next((r for r in rows if keys & set(resync.links(r))), None):
+        return row
+    marks = resync.flight_marks(flight)
+    sources = set(map(_source_of, keys))
+    for row in rows:
+        speaks_for = {row.get("source"), *map(_source_of, resync.links(row))}
+        if not sources & speaks_for or resync.same_flight(resync.row_marks(row), marks):
+            return row
+    return None
+
+
 def _event_identity(event: UnparsedEvent) -> tuple[str, str, str] | None:
     """An unparsed event's identity, from whatever it recovered."""
     partial = event.partial
@@ -415,9 +466,11 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
     its new route, and one the feed now calls cancelled claims nothing.
 
     Only a source not already on the flight. Two of one source's entries on one
-    route and day are two flights, a route flown twice, so an event never joins
-    a row its own source owns or has already been linked to, by an earlier run
-    or this one.
+    route and day are one flight only on positive evidence, a shared departure
+    or flight number (``resync.same_flight``), and an unparsed event carries
+    neither: it has no time, and its number is what failed to parse. So an event
+    never joins a row its own source owns or has already been linked to, by an
+    earlier run or this one.
     """
     aliases = {link: row for row in rows for link in resync.links(row)}
     updated = {row_key(row): flight for row, flight, _ in plan.updates}
@@ -498,8 +551,9 @@ def _near_misses(
     every sync after.
     """
     others: dict[tuple, list[tuple[str, str]]] = {}
-    for identity, row in rows.items():
-        others.setdefault(identity, []).append((_row_label(row), row.get("source", "")))
+    for identity, stored in rows.items():
+        for row in stored:
+            others.setdefault(identity, []).append((_row_label(row), row.get("source", "")))
     for flight in feed_flights.values():
         if flight.identity and not flight.cancelled:
             others.setdefault(flight.identity, []).append((_label(flight), flight.source))
@@ -707,6 +761,14 @@ def _describe(plan: Reconciliation) -> None:
             f"{len(plan.collapsed)} record(s) matched a flight another source had already "
             "reported; kept one row each."
         )
+    for a, b in plan.kept_apart:
+        print(
+            f"WARNING: {a.source} lists {_label(a)} and {_label(b)}.\n"
+            "  Both are being kept as two flights: nothing says they are one, neither a "
+            "shared departure time nor a shared flight number. If they are one flight "
+            "listed twice, delete one of the two rows.",
+            file=sys.stderr,
+        )
     for label, legs, through in plan.conflicts:
         print(
             f"WARNING: {label} is reported both as {len(legs)} legs "
@@ -817,6 +879,8 @@ def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
         )
     for flight, label, _source in plan.near_misses:
         print(f"  DAY OFF?  {_label(flight)} is one day off {label}")
+    for a, b in plan.kept_apart:
+        print(f"  TWICE?    {_label(a)} and {_label(b)} kept as two flights")
     return 0
 
 

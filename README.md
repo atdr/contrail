@@ -430,7 +430,9 @@ up rather than logging the flight twice.
 - **The first source listed owns the row.** A second source reporting the same flight never adds a
   row and is never priced; it fills in blanks and leaves its key in `also_seen_as`.
 - If one source lists a flight twice — a codeshare entered under both its marketing and operating
-  number, say — the same matching collapses it, and says so.
+  number, say — the same matching collapses it, and says so. Within one source that takes evidence,
+  since a route can be flown twice in a day: the two must share a departure time, or a flight
+  number when either has no time. Otherwise both are kept, with a warning.
 - If a new flight is one day off another source's flight on the same route, contrail can't tell a
   mistyped date from two flights, so it warns and keeps both.
 - If one source reports a journey as a single through segment while another reports its legs,

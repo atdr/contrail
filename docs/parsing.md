@@ -130,7 +130,9 @@ decides most of what the importer does. Verified against a real 253-row backup:
 - **The key is `YYYY-MM-DD:FROM-TO`**, numbered `#2` on for the same route
   twice in one day, in departure order. There is no flight id, and keying on
   the number or the time would re-key a row each time it was corrected, which
-  for an unparsed row means a second row.
+  for an unparsed row means a second row. The two are kept as two flights unless
+  they share a departure time or a flight number (see
+  [resync.md](resync.md#one-flight-two-sources)).
 
 A post-midnight departure entered under the previous day is the trap that
 motivated the checks. The importer warns when a leg departs before the previous
