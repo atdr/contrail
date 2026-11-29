@@ -24,8 +24,9 @@ def export_files(path: str, missing: str) -> list[Path]:
     ordinary state — the contrail-gh template ships an empty ``flighty/`` for
     exactly that reason. Raising would let one unconfigured source take down a
     sync that had a perfectly good TripIt feed alongside it. Nothing else breaks:
-    a source that returns nothing already can't cancel its own rows, and a run
-    where *every* source is empty is refused separately.
+    an importer that found no export does not vouch for its emptiness, so it
+    can't cancel its own rows, and a run where *every* source is empty is
+    refused separately.
 
     ``missing`` is the warning's first line, naming the source and what the run
     goes without.

@@ -125,6 +125,8 @@ class OpenFlightsCSVImporter:
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()
+        # See ``Importer``: an export found vouches, a path matching none does not.
+        self.vouched = False
 
     def fetch(self, config: dict) -> Iterable[FlightRecord | UnparsedEvent]:
         path = config.get("path")
@@ -140,7 +142,9 @@ class OpenFlightsCSVImporter:
         # one adds nothing but rows since corrected: the date is part of the
         # key, so a row whose date was fixed would come back from the older
         # file under its old key and be counted twice.
-        for export in export_files(str(path))[:1]:
+        exports = export_files(str(path))[:1]
+        self.vouched = bool(exports)
+        for export in exports:
             # The backup starts with a byte order mark, which would otherwise
             # become part of the first column's name.
             with open(export, newline="", encoding="utf-8-sig") as f:
