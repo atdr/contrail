@@ -1660,6 +1660,46 @@ def test_a_source_that_vouched_cancels_its_rows_with_nothing_returned():
     assert [r["source_id"] for r in vouched.cancellations] == ["t-1"]
 
 
+def test_correcting_an_unparsed_flighty_row_without_an_id_adds_no_row(env, monkeypatch, tmp_path):
+    """atdr/contrail#89: an edited Flighty row has no ID. Correcting its number
+    used to re-key it, and an unparsed row claims no identity, so the old row
+    stayed and a second one was added."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    assert run_sync(["sync"]) == 0
+    write_csv(flighty, [{**row, "Flight": "8001L"}])
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [(r["source_id"], r["emissions_source"]) for r in rows] == [
+        ("row:2019-05-10:LGW-BCN", "unparsed")
+    ]
+
+
+def test_a_row_stored_under_the_old_fallback_key_is_not_duplicated(env, monkeypatch, tmp_path):
+    """The transition the new key costs, absorbed on load: the stored key is
+    rewritten, so the unparsed row is recognised rather than added again."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    assert run_sync(["sync"]) == 0
+
+    stored = read_csv(env / "flight_emissions.csv")
+    stored[0]["source_id"] = "row:2019-05-10-EZY-8001K-LGW-BCN"  # the old fallback
+    write_csv(env / "flight_emissions.csv", stored)
+
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [r["source_id"] for r in rows] == ["row:2019-05-10:LGW-BCN"]
+
+
 def test_a_flight_an_older_sync_folded_away_gets_its_row_back(env, monkeypatch, capsys):
     """Review of atdr/contrail#124: an older collapse folded the evening LHR-EDI
     into the morning row and left its key in also_seen_as. The link is dropped,
@@ -1694,3 +1734,56 @@ def test_the_warning_names_both_missing_kinds_of_evidence(capsys):
     _describe(reconcile([], [a, b], [], FROZEN_NOW))
 
     assert "share neither a departure time nor a flight number" in capsys.readouterr().err
+
+
+def test_a_departed_unparsed_row_is_priced_once_it_parses(env, monkeypatch, tmp_path):
+    """Review of atdr/contrail#126: an ID-less Flighty row first imported as
+    unparsed (8001K), then corrected (8001), keeps its key now, so it is matched
+    by key to a departed row and used to stay unpriced for good. It is upgraded:
+    priced once, with what was typed into the row by hand kept."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    assert run_sync(["sync"]) == 0
+    stored = read_csv(env / "flight_emissions.csv")
+    stored[0]["cabin_class_known"] = "business"  # a hand edit
+    write_csv(env / "flight_emissions.csv", stored)
+
+    write_csv(flighty, [{**row, "Flight": "8001"}])
+    assert run_sync(["sync"]) == 0
+
+    (upgraded,) = read_csv(env / "flight_emissions.csv")
+    assert [f.key for f in FakeProvider.seen] == ["flighty_csv:row:2019-05-10:LGW-BCN"]
+    assert upgraded["emissions_source"] == "exact"
+    assert upgraded["flight_number"] == "8001"
+    assert upgraded["cabin_class_known"] == "business"
+    assert upgraded["emissions_kg_actual"] == "300.0"
+
+    FakeProvider.seen = []
+    assert run_sync(["sync"]) == 0
+    assert FakeProvider.seen == []  # priced once: now an ordinary departed row
+
+
+def test_an_unparsed_row_filled_in_by_hand_is_not_repriced(env, monkeypatch, tmp_path):
+    """The README's repair for an unparsed row is filling its figures in by
+    hand. A later parse must not replace them."""
+    row = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Flight Flighty ID": ""}
+    flighty = tmp_path / "flighty.csv"
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(flighty))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+
+    write_csv(flighty, [{**row, "Flight": "8001K"}])
+    assert run_sync(["sync"]) == 0
+    stored = read_csv(env / "flight_emissions.csv")
+    stored[0]["emissions_kg_economy"] = "123.0"
+    write_csv(env / "flight_emissions.csv", stored)
+
+    write_csv(flighty, [{**row, "Flight": "8001"}])
+    assert run_sync(["sync"]) == 0
+
+    (kept,) = read_csv(env / "flight_emissions.csv")
+    assert FakeProvider.seen == []
+    assert kept["emissions_kg_economy"] == "123.0"

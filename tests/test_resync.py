@@ -1172,3 +1172,50 @@ def test_a_pair_already_in_the_file_through_an_alias_is_not_reported_again():
 
     assert plan.new_flights == []
     assert plan.kept_apart == []
+
+
+def test_a_departed_unparsed_row_of_any_source_is_upgraded_once_it_parses():
+    """Not Flighty's alone: OpenFlights keys on date and route and TripIt on its
+    UID, so either can parse a past flight it once could not."""
+    stored = [
+        row(
+            source="openflights_csv",
+            source_id="2026-05-01:LHR-PFO",
+            flight_date=PAST,
+            emissions_source="unparsed",
+            emissions_kg_economy="",
+            emissions_kg_actual="",
+        )
+    ]
+    parsed = flight(
+        source="openflights_csv", source_id="2026-05-01:LHR-PFO", flight_date=date(2026, 5, 1)
+    )
+
+    plan = reconcile(stored, [parsed], [], NOW)
+
+    assert [r["source_id"] for r in plan.upgrades] == ["2026-05-01:LHR-PFO"]
+    assert [f.key for f in plan.repriceable] == ["openflights_csv:2026-05-01:LHR-PFO"]
+
+
+def test_a_placeholder_is_not_priced_when_another_row_already_counts_the_flight():
+    """TripIt priced the flight while OpenFlights could only store a placeholder,
+    the state `test_an_unparsed_row_does_not_absorb_a_parsed_flight` allows.
+    When OpenFlights later parses it, pricing the placeholder would count the
+    flight twice."""
+    priced = row(flight_date=PAST)  # tripit_ical, figures and all
+    placeholder = row(
+        source="openflights_csv",
+        source_id="2026-05-01:LHR-PFO",
+        flight_date=PAST,
+        emissions_source="unparsed",
+        emissions_kg_economy="",
+        emissions_kg_actual="",
+    )
+    parsed = flight(
+        source="openflights_csv", source_id="2026-05-01:LHR-PFO", flight_date=date(2026, 5, 1)
+    )
+
+    plan = reconcile([priced, placeholder], [parsed], [], NOW)
+
+    assert plan.upgrades == []
+    assert plan.repriceable == []

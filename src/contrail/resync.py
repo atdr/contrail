@@ -362,6 +362,29 @@ def called_off(row: dict, calls_off: set[str]) -> bool:
     return row_key(row) in calls_off and not is_cancelled(row)
 
 
+def upgradable(row: dict) -> bool:
+    """Whether a departed row may still be priced, because it never was.
+
+    An ``unparsed`` row carries no figure: its source could not be read when it
+    was written. Once a source that keys its rows stably (a TripIt UID, an
+    OpenFlights date and route, a Flighty row with no ID) parses it, the record
+    matches the row by key and would otherwise take the frozen branch and stay
+    at 0 kg for good. The freeze protects figures, and there are none.
+
+    Not a row whose figures were filled in by hand, which is the README's
+    repair for an unparsed row: those figures are settled, and replacing them
+    with a route average would be loss. Not a cancelled one either.
+    """
+    return (
+        row.get("emissions_source") == "unparsed"
+        and not is_cancelled(row)
+        and not any(
+            (row.get(f"emissions_kg_{cabin}") or "").strip()
+            for cabin in ("first", "business", "premium_economy", "economy")
+        )
+    )
+
+
 def restored(row: dict) -> bool:
     """A cancelled row that has reappeared in the feed."""
     return is_cancelled(row)
