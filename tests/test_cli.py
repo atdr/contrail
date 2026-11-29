@@ -1014,7 +1014,7 @@ def test_a_half_parsed_record_is_folded_into_nothing():
     b = record(source_id="2", destination="")
     assert a.identity is None
 
-    survivors, collapsed = _collapse(keyed(a, b))
+    survivors, collapsed, _ = _collapse(keyed(a, b))
 
     assert len(survivors) == 2
     assert collapsed == []
@@ -1026,7 +1026,7 @@ def test_a_link_already_recorded_is_not_recorded_twice():
     winner = record(source_id="1", also_seen=["flighty_csv:dup"])
     loser = record(source="flighty_csv", source_id="dup")
 
-    survivors, collapsed = _collapse(keyed(winner, loser))
+    survivors, collapsed, _ = _collapse(keyed(winner, loser))
 
     assert list(survivors) == ["tripit_ical:1"]
     assert len(collapsed) == 1
@@ -1563,3 +1563,39 @@ def test_a_departed_flight_its_export_calls_off_leaves_the_total(env, monkeypatc
     assert rows["uuid-2"]["status"] == ""
     assert [f.key for f in FakeProvider.seen] == ["flighty_csv:uuid-2"]
     assert "called off by their own source" in capsys.readouterr().out
+
+
+def test_a_flight_an_older_sync_folded_away_gets_its_row_back(env, monkeypatch, capsys):
+    """Review of atdr/contrail#124: an older collapse folded the evening LHR-EDI
+    into the morning row and left its key in also_seen_as. The link is dropped,
+    the evening flight is written, and the morning row keeps its figures."""
+    export = env / "flighty.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    morning = "2026-08-20,BAW,1432,LHR,EDI,false,2026-08-20T07:00,2026-08-20T08:25,ECONOMY,uuid-1"
+    evening = "2026-08-20,BAW,1462,LHR,EDI,false,2026-08-20T17:00,2026-08-20T18:25,BUSINESS,uuid-2"
+
+    export.write_text(f"{FLIGHTY_HEADER}\n{morning}\n")
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    rows = read_csv(env / "out.csv")
+    rows[0]["also_seen_as"] = "flighty_csv:uuid-2"  # what the old collapse wrote
+    write_csv(env / "out.csv", rows)
+    before = dict(rows[0])
+
+    export.write_text(f"{FLIGHTY_HEADER}\n{morning}\n{evening}\n")
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    after = {r["source_id"]: r for r in read_csv(env / "out.csv")}
+    assert after["uuid-1"]["also_seen_as"] == ""
+    assert after["uuid-1"]["emissions_kg_actual"] == before["emissions_kg_actual"]
+    assert after["uuid-2"]["cabin_class_known"] == "business"
+    assert "link(s) from an earlier sync joined two flights" in capsys.readouterr().out
+
+
+def test_the_warning_names_both_missing_kinds_of_evidence(capsys):
+    a = record(source="flighty_csv", source_id="a", number="1432")
+    b = record(source="flighty_csv", source_id="b", number="1462")
+
+    _describe(reconcile([], [a, b], [], FROZEN_NOW))
+
+    assert "share neither a departure time nor a flight number" in capsys.readouterr().err

@@ -274,3 +274,29 @@ def test_only_the_newest_backup_is_read(tmp_path, importer):
 def test_a_leg_that_cannot_be_timed_is_not_compared(importer, capsys, second):
     list(importer.parse(lines(row(date="2019-05-17 16:25:00"), second)))
     assert capsys.readouterr().err == ""
+
+
+def test_a_route_flown_twice_in_a_day_reaches_the_log_twice(importer):
+    """The `#2` key is only worth minting if the record carrying it survives
+    reconciliation (atdr/contrail#107)."""
+    from datetime import UTC, datetime
+
+    from contrail.cli import reconcile
+
+    records = list(
+        importer.parse(
+            lines(
+                row("2019-03-04 07:00:00", "LHR", "EDI", "BA1432"),
+                row("2019-03-04 11:00:00", "EDI", "LHR", "BA1441"),
+                row("2019-03-04 17:00:00", "LHR", "EDI", "BA1462"),
+            )
+        )
+    )
+    plan = reconcile([], records, [], datetime(2026, 8, 14, tzinfo=UTC))
+
+    assert sorted(f.source_id for f in plan.new_flights) == [
+        "2019-03-04:EDI-LHR",
+        "2019-03-04:LHR-EDI",
+        "2019-03-04:LHR-EDI#2",
+    ]
+    assert plan.collapsed == []

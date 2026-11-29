@@ -93,14 +93,47 @@ Identity is `(flight_date, origin, destination)`. The first source to report a
 flight owns its row; a second one reporting the same flight never creates a
 second row.
 
+Within **one** source the identity is not enough, because a route can be flown
+twice in a day: LHR–EDI in the morning, back at midday, and LHR–EDI again in
+the evening. Two of one source's entries sharing an identity are one flight only
+on positive evidence (`resync.same_flight()`):
+
+1. **The same departure, when both state one.** A codeshare listed twice shares
+   its schedule; a repeated route cannot. When both state a time it decides,
+   since a diversion flown again keeps its flight number but not its departure.
+2. **Otherwise, a shared flight number**, one entry's number equal to the
+   other's or to its operating number.
+
+Failing both they stay two rows, and the run says so (`TWICE?` in a dry run) on
+the run that adds them. If they really are one flight entered twice, the fix is
+to remove the duplicate in the source: a row deleted from the log is written
+again by the next sync. Keeping a pair apart wrongly leaves two visible rows;
+folding wrongly loses a figure, and possibly a cabin, silently. When the two
+disagree about cancellation, only a shared number counts: that is a flight
+called off and rebooked on the same route, two flights with one of them flown.
+
 - **Within a run**, two records with one identity are collapsed before
   reconciliation, keeping the first. The winner takes any field the loser knew
   and it didn't, and records the loser's key. This is what stops a Flighty export
   that lists a codeshare under both its marketing and operating number from
-  counting the flight twice.
+  counting the flight twice. A record joins a winner only if it is one flight
+  with every record already folded into it, so a second source cannot carry one
+  source's two flights into a single row.
 - **Against the file**, a record whose key is unknown but whose identity is
   already stored back-fills that row instead of adding one. It is never sent for
-  pricing: the row already has its figure.
+  pricing: the row already has its figure. Several rows may share an identity,
+  so each candidate row is checked against everything that already speaks for
+  it: its own reading, this run's record for each key in its `also_seen_as`,
+  and whatever this run has already filed against it. Every one of those from
+  the same source as one of the record's must pass the same evidence test, each
+  compared on what that source itself said, never on fields merged in from
+  another source. Otherwise a re-keyed second flight would be filed against the
+  first, or two flights of one source against one row. A row already linked to
+  the record's key is preferred, unless its own source now contradicts the
+  link: that is a route flown twice that an older sync folded into one row, so
+  the link is dropped and the flight gets a row of its own. Whatever the older
+  sync filled in from the other flight stays, since it cannot be told from the
+  row's own values; the figures are untouched.
 - **An unparsed event links by identity too**, when it recovered a whole
   route and date. Any row of another source may absorb it, parsed or unparsed,
   and records its key; so may a flight or event the same run is writing. A
@@ -109,8 +142,8 @@ second row.
   unparsed row does not absorb a parsed reading, which would never be priced.
   A key a row already lists in `also_seen_as` stays with that row, and an open
   row is matched on the route and status the feed gives it this run. An event
-  never joins a flight its own source already owns or is linked to: two of one
-  source's entries on one route and day are two flights.
+  never joins a flight its own source already owns or is linked to: it carries
+  none of the evidence above, having no time and a number that did not parse.
 - **A cancelled row does not claim its identity.** If one source called a flight
   off and another says it flew, the flight that happened deserves a row rather
   than being filed against one that counts for nothing.
