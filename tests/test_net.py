@@ -36,6 +36,14 @@ def session():
     return s
 
 
+class Calls(list):
+    """The methods asked for, in order, with the paths beside them in ``urls``."""
+
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+
 class BrokenBody(io.RawIOBase):
     """A body that fails on the first read, after the headers have arrived."""
 
@@ -56,16 +64,19 @@ def answer_with(monkeypatch, *outcomes):
     raise in place of a response, or a ``BrokenBody`` for a response whose
     headers arrive and whose body then fails.
     """
-    calls = []
+    calls = Calls()
     queue = list(outcomes)
 
     def _make_request(pool, conn, method, url, *args, **kwargs):
         calls.append(method)
+        calls.urls.append(url)
         outcome = queue.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
         if isinstance(outcome, BrokenBody):
             status, headers, body = 200, {}, outcome
+        elif isinstance(outcome, tuple) and len(outcome) == 3:
+            status, headers, body = outcome
         else:
             status, headers = outcome if isinstance(outcome, tuple) else (outcome, {})
             body = io.BytesIO(b"{}")
@@ -214,13 +225,13 @@ def test_a_failed_body_spends_the_same_budget(monkeypatch, shared, sleeps):
     calls = answer_with(monkeypatch, 503, 503, BrokenBody(ConnectionResetError("reset")), 503, 200)
     response = net.post(URL, json={}, timeout=30)
     assert response.status_code == 503
-    assert len(calls) == net.ATTEMPTS
+    assert len(calls) == (net.RETRIES + 1)
     assert sum(sleeps) <= 60
 
 
 def test_a_body_that_never_arrives_raises_once_the_budget_is_spent(monkeypatch, shared, sleeps):
     # One per attempt: a body that has failed is closed, and reads as empty.
-    broken = [BrokenBody(ConnectionResetError("reset")) for _ in range(net.ATTEMPTS)]
+    broken = [BrokenBody(ConnectionResetError("reset")) for _ in range(net.RETRIES + 1)]
     answer_with(monkeypatch, *broken)
     with pytest.raises(requests.exceptions.ChunkedEncodingError):
         net.get(URL, timeout=30)
@@ -269,3 +280,60 @@ def test_the_policy_builds_under_urllib3_1_26(monkeypatch):
     monkeypatch.setattr(net, "_CappedRetry", Retry126)
     net.retry_policy()
     assert seen["total"] == net.RETRIES
+
+
+def test_a_400_whose_body_fails_is_not_resent(monkeypatch, shared, sleeps):
+    """A refusal is the answer however its body arrives. Resending it would
+    only be refused again, and the provider's handling of a 400 needs an
+    HTTPError carrying that status, not a connection error."""
+    calls = answer_with(monkeypatch, (400, {}, BrokenBody(ConnectionResetError("reset"))), 200)
+    with pytest.raises(requests.HTTPError) as caught:
+        net.post(URL, json={}, timeout=30)
+    assert caught.value.response.status_code == 400
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert calls == ["POST"]
+    assert sleeps == []
+
+
+def test_a_503_whose_body_fails_on_the_last_try_reports_the_503(monkeypatch, shared, sleeps):
+    broken = (503, {}, BrokenBody(ConnectionResetError("reset")))
+    answer_with(monkeypatch, 503, 503, 503, broken)
+    with pytest.raises(requests.HTTPError) as caught:
+        net.post(URL, json={}, timeout=30)
+    assert caught.value.response.status_code == 503
+
+
+def test_a_redirect_is_followed_and_shares_the_budget(monkeypatch, shared, sleeps):
+    """A feed may redirect. Each hop draws on the same three retries, where
+    requests would have given every hop a full set of its own."""
+    calls = answer_with(monkeypatch, 503, 503, (302, {"Location": "/moved.ics"}), 503, 503, 200)
+    response = net.get("http://feed.invalid/feed.ics", timeout=30)
+    assert response.status_code == 503  # the retries ran out on the second hop
+    assert len(calls) == 5
+    assert calls.urls[-1] == "/moved.ics"
+    assert sum(sleeps) <= 60
+
+
+def test_a_redirect_followed_by_a_broken_body_is_retried(monkeypatch, shared, sleeps):
+    calls = answer_with(
+        monkeypatch,
+        (302, {"Location": "http://feed.invalid/moved.ics"}),
+        BrokenBody(TimeoutError("timed out")),
+        200,
+    )
+    assert net.get("http://feed.invalid/feed.ics", timeout=30).content == b"{}"
+    assert calls.urls == ["/feed.ics", "/moved.ics", "/moved.ics"]
+
+
+def test_too_many_redirects_raise(monkeypatch, shared, sleeps):
+    answer_with(monkeypatch, *[(302, {"Location": "/again"})] * (net.MAX_REDIRECTS + 1))
+    with pytest.raises(requests.TooManyRedirects):
+        net.get("http://feed.invalid/feed.ics", timeout=30)
+
+
+def test_a_post_is_never_redirected(monkeypatch, shared, sleeps):
+    """TIM does not redirect. A POST that is answered with one is handed back,
+    never resent elsewhere with the API key in its headers."""
+    calls = answer_with(monkeypatch, (307, {"Location": "http://elsewhere.invalid/"}), 200)
+    assert net.post(URL, json={}, timeout=30).status_code == 307
+    assert calls == ["POST"]
