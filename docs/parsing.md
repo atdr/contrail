@@ -205,8 +205,11 @@ and day is retimed. There the numbering stands, and the next sync finds the new
 flight under the stored flight's key and adds the stored flight again under the
 new one. It takes two flights on one route and day, entered at different times.
 The last two are reported when they file a flight against a row departing at
-another time; a missing time is not. Correcting it means deleting the duplicated
-row by hand.
+another time. A missing time is reported on the sync that adds a flight beside a
+stored row on its route and day, when either side states no time (`UNTIMED?` in
+a dry run): contrail cannot check whether the new flight is the stored one
+again, so it says so once, whether or not it is. Correcting it means deleting
+the duplicated row by hand.
 
 Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,
 written by earlier releases) are rewritten to the new key as the log is loaded

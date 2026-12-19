@@ -155,11 +155,14 @@ called off and rebooked on the same route, two flights with one of them flown.
   is a flight retimed; several is a guess, warned about (`ORDER?` in a dry run)
   where it overrides the source's numbering. A record left holding a key that
   went elsewhere takes the first number not stored, linked or in use. A side
-  with no time takes no part. A departure two entries share keeps the source's
-  numbering, and a different count of records and rows left over (a flight
-  added or removed while another was retimed) keeps only the exact matches; in
-  both, a flight then filed against a row departing at another time is warned
-  about (`CLASH?` in a dry run). See [parsing.md](parsing.md#identity).
+  with no time takes no part, and a flight added beside a stored row where
+  either states no time is warned about once, on the sync that adds it
+  (`UNTIMED?` in a dry run), since it may be that row again. A departure two
+  entries share keeps the source's numbering, and a different count of records
+  and rows left over (a flight added or removed while another was retimed) keeps
+  only the exact matches; in both, a flight then filed against a row departing
+  at another time is warned about (`CLASH?` in a dry run). See
+  [parsing.md](parsing.md#identity).
 - **An unparsed event links by identity too**, when it recovered a whole
   route and date. Any row of another source may absorb it, parsed or unparsed,
   and records its key; so may a flight or event the same run is writing. A
