@@ -164,9 +164,13 @@ Passport.map = (() => {
     });
     const byCode = new Map();
     byLabel.forEach((route) => {
-      new Map([route.start, route.end].map((point) => [point.iata, point])).forEach((point) => {
+      const ends = new Map([route.start, route.end].map((point) => [point.iata, point]));
+      ends.forEach((point) => {
         const airport = byCode.get(point.iata) || { ...point, kg: 0, flights: 0, routes: [] };
-        airport.kg += route.kg;
+        // Each end takes half the route's CO2e, so the dots add up to the
+        // total rather than twice it. A route that starts and ends at one
+        // airport has the one end, and all of it.
+        airport.kg += route.kg / ends.size;
         airport.flights += route.flights;
         airport.routes.push(route);
         byCode.set(point.iata, airport);
@@ -259,7 +263,7 @@ Passport.map = (() => {
   const airportTooltip = (airport) => ({
     title: airport.iata,
     rows: [
-      { label: "CO₂e connected", value: formatMassText(airport.kg) },
+      { label: "CO₂e", value: formatMassText(airport.kg) },
       { label: "Routes", value: formatNumber(airport.routes.length) },
       { label: "Flights", value: formatNumber(airport.flights) },
     ],
@@ -268,7 +272,7 @@ Passport.map = (() => {
   const plural = (count, noun) => `${formatNumber(count)} ${noun}${count === 1 ? "" : "s"}`;
 
   const airportName = (airport) =>
-    `${airport.iata}: ${formatMassText(airport.kg)} CO₂e connected, ${plural(airport.routes.length, "route")}, ${plural(airport.flights, "flight")}`;
+    `${airport.iata}: ${formatMassText(airport.kg)} CO₂e, ${plural(airport.routes.length, "route")}, ${plural(airport.flights, "flight")}`;
 
   function render(scope) {
     ({ routes, airports } = collect(scope));

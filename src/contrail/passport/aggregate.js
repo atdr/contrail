@@ -22,15 +22,19 @@ Passport.aggregate = (() => {
     return { totalKg: 0, distanceKg: 0, distanceKm: 0, durationKg: 0, durationHours: 0 };
   }
 
-  function addToMetricBucket(bucket, row) {
-    bucket.totalKg += row.kg;
+  // `weight` is the part of the flight this bucket takes: 1 for the whole of
+  // it, 1/2 for one end of it. kg, distance and hours all scale together, so
+  // a bucket's per-km and per-hour values are those of the flight itself.
+  function addToMetricBucket(bucket, row, weight = 1) {
+    const kg = row.kg * weight;
+    bucket.totalKg += kg;
     if (row.distanceKm !== null) {
-      bucket.distanceKg += row.kg;
-      bucket.distanceKm += row.distanceKm;
+      bucket.distanceKg += kg;
+      bucket.distanceKm += row.distanceKm * weight;
     }
     if (row.durationHours !== null) {
-      bucket.durationKg += row.kg;
-      bucket.durationHours += row.durationHours;
+      bucket.durationKg += kg;
+      bucket.durationHours += row.durationHours * weight;
     }
   }
 
@@ -47,10 +51,24 @@ Passport.aggregate = (() => {
   // panel filters on, for callers that relabel an entry for display. Each
   // entry has its flight count, a metric bucket for the
   // whole entry and one per cabin and per reason. Heaviest first, with Unknown last.
-  function aggregateBy(rows, labelsFor) {
+  //
+  // With `split`, a flight that touches several labels (its two airports, its
+  // two countries) gives each an equal part of its CO2e, distance and hours,
+  // so the entries add up to the period's total rather than twice it, and an
+  // end with no label takes its half as Unknown. A label
+  // given twice, a domestic flight's one country, takes both parts. The
+  // flight still counts once in every entry it touches, in full.
+  function aggregateBy(rows, labelsFor, { split = false } = {}) {
     const values = new Map();
     pricedCompleted(rows).forEach((flight) => {
-      [...new Set(labelsFor(flight).filter(Boolean))].forEach((label) => {
+      // Split, an end with no label keeps its half under Unknown, so the
+      // entries still add up to the total.
+      const given = split
+        ? labelsFor(flight).map((label) => label || UNKNOWN)
+        : labelsFor(flight).filter(Boolean);
+      const weight = split ? 1 / given.length : 1;
+      const counted = new Set();
+      (split ? given : [...new Set(given)]).forEach((label) => {
         const entry = values.get(label) || {
           label,
           value: label,
@@ -60,13 +78,14 @@ Passport.aggregate = (() => {
           cabin: new Map(),
           reason: new Map(),
         };
-        addToMetricBucket(entry.metrics, flight);
-        entry.flights += 1;
+        addToMetricBucket(entry.metrics, flight, weight);
+        if (!counted.has(label)) entry.flights += 1;
+        counted.add(label);
         entry.total = entry.metrics.totalKg;
         ["cabin", "reason"].forEach((kind) => {
           const category = visualCategory(flight, kind);
           const bucket = entry[kind].get(category) || emptyMetricBucket();
-          addToMetricBucket(bucket, flight);
+          addToMetricBucket(bucket, flight, weight);
           entry[kind].set(category, bucket);
         });
         values.set(label, entry);

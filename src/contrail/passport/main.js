@@ -245,11 +245,17 @@
     periodsButton.hidden = periodEntries.length === 0;
     periodsButton.setAttribute("aria-label", months ? "See all months" : "See all weekdays");
 
-    const airportEntries = aggregateBy(rows, (flight) => [flight.origin, flight.destination]);
-    const countryEntries = aggregateBy(rows, (flight) => [
-      flight.start?.country,
-      flight.end?.country,
-    ]).map((entry) => ({
+    // A flight's CO2e is split equally between its two ends, so the entries
+    // add up to the period's total: a rank by one label, as a month is, takes
+    // the flight whole, but a connection ranking would count it twice.
+    const airportEntries = aggregateBy(rows, (flight) => [flight.origin, flight.destination], {
+      split: true,
+    });
+    const countryEntries = aggregateBy(
+      rows,
+      (flight) => [flight.start?.country, flight.end?.country],
+      { split: true },
+    ).map((entry) => ({
       ...entry,
       // The chart draws the name alone: Windows has no flag emoji and shows
       // two letters instead. The flag rides along for the HTML list, which
