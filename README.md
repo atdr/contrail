@@ -444,6 +444,10 @@ up rather than logging the flight twice.
   number, say — the same matching collapses it, and says so. Within one source that takes evidence,
   since a route can be flown twice in a day: the two must share a departure time, or a flight
   number when either has no time. Otherwise both are kept, with a warning.
+- OpenFlights rows, and Flighty rows without an ID, are keyed on date and route and numbered `#2`
+  onwards in departure order, so an earlier flight added later shifts the numbers. A stored flight
+  keeps its row by its departure time. Without a time to go by, or when two entries share one, it
+  can't, and a stored flight may be added again; contrail warns where it can tell.
 - If a new flight is one day off another source's flight on the same route, contrail can't tell a
   mistyped date from two flights, so it warns and keeps both.
 - If one source reports a journey as a single through segment while another reports its legs,
