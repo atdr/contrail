@@ -2446,3 +2446,14 @@ def test_several_numbered_aliases_of_one_row_are_one_stored_flight():
     ]
     assert plan.new_flights == []
     assert plan.key_clashes == []
+
+
+def test_a_survivor_keeps_what_the_record_it_folds_was_also_seen_as():
+    """TripIt read first keeps the row; the edited Flighty record's old ID has
+    to come with its key, or the join to the older export is lost."""
+    tripit = record(source_id="t")
+    flighty = record(source="flighty_csv", source_id="row:x", also_seen=["flighty_csv:uuid-1"])
+
+    survivors, _, _ = _collapse(keyed(tripit, flighty))
+
+    assert survivors[tripit.key].also_seen == ["flighty_csv:row:x", "flighty_csv:uuid-1"]

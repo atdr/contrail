@@ -409,8 +409,11 @@ def _collapse(
 
         members[winner.key].append(evidence)
         collapsed.append((winner, flight))
-        if flight.key not in winner.also_seen:
-            winner.also_seen.append(flight.key)
+        # With the loser's own aliases: an edited Flighty record carries the
+        # old ID that joins the older export, and nothing else does.
+        for alias in (flight.key, *flight.also_seen):
+            if alias != winner.key and alias not in winner.also_seen:
+                winner.also_seen.append(alias)
         for field in (
             "arrival_time",
             "cabin_class",
