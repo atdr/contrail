@@ -237,19 +237,22 @@ old UUID, overruling the edit that corrected it.
 
 So `flighty_csv.carry_over_edits` recognises that shape: a row without a UUID in
 one export, matched to a UUID that export no longer lists but an older one
-does, on date and route and then the departure, or the flight number when
-either side has no time. Each of those five columns left blank is filled from
-the newest export before the edit that has a value. Everything else, the
-cancellation and the times above all, follows the edited row. The rows under
-the old UUID are not read on their own; the edited row carries the old UUID in
-`also_seen_as` instead, so a row stored under it keeps its key and the export
-join still finds the seat and PNR. The sync says so on every run, naming the
-columns taken from the older export.
+does, on date and route and then the departure, or the airline and flight
+number when either side has no time. Each of those five columns left blank is
+filled from the newest export before the edit that has a value. Everything
+else, the cancellation and the times above all, follows the edited row. The
+rows under the old UUID are not read on their own; the edited row carries the
+old UUID in `also_seen_as` instead, so a row stored under it keeps its key, a
+cancellation the edit states reaches that row, and the export join still finds
+the seat and PNR. While the newest export is missing any of those columns, the
+sync says so on every run, naming them.
 
 Only that shape. A field cleared on a flight that kept its UUID, or on one that
 never had one, was cleared on purpose and stays clear. Two rows that could be
 the edit, or two vanished UUIDs one row could replace, take nothing, as does a
-row that would not parse.
+row with no date or one that would not parse. Nor does an edit matched only in
+an older export whose key a newer, unmatched row holds: that reading is not
+the one kept, so the old UUID stays readable as before.
 
 **Keep the older export.** It is the only file holding those fields: the CSV
 stores the cabin and the reason but not the seat or the PNR, and a log rebuilt

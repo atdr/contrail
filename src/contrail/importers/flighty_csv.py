@@ -202,7 +202,7 @@ class FlightyCSVImporter:
             _warn_lost(edits.lost)
         # Numbered across every export at once, so one flight keeps one key
         # whichever exports happen to list it (:func:`fallback_ids`).
-        for i, (rows, fallbacks) in enumerate(zip(edits.rows, fallback_ids(*tables), strict=True)):
+        for i, (rows, fallbacks) in enumerate(zip(edits.rows, edits.keys, strict=True)):
             for k, (row, fallback) in enumerate(zip(rows, fallbacks, strict=True)):
                 if (i, k) in edits.superseded:
                     continue
@@ -406,8 +406,10 @@ class Edits(NamedTuple):
     before: dict[tuple[int, int], str]
     #: Every row of an ID an edit replaced, none of which is read on its own.
     superseded: set[tuple[int, int]]
-    #: The columns filled, per ID from before the edit.
+    #: The columns the newest reading kept took from before the edit, per ID.
     lost: dict[str, list[str]]
+    #: Each row's fallback key, from :func:`fallback_ids`.
+    keys: list[list[str]]
 
 
 def _same_edit(edited: dict, before: dict) -> bool:
@@ -454,7 +456,23 @@ def carry_over_edits(*exports: list[dict]) -> Edits:
     before the edit cannot outvote it; the edited row carries the old ID
     instead, which keeps it matched to a stored row under that ID and keeps the
     export join (``also_seen_as``) working.
+
+    That holds only where the edited row is the reading the CLI keeps: the
+    first row without an ID under its key, newest export first. An edit matched
+    only in an older export, whose key a newer row holds unmatched, is dropped
+    with that row, so its old ID stays readable as before. For the same reason
+    the warning (``lost``) counts only the reading kept, and stops once the
+    newest export has the fields again; older copies are filled all the same.
     """
+    keys = fallback_ids(*exports)
+    kept: set[tuple[int, int]] = set()
+    seen_keys: set[str] = set()
+    for i, rows in enumerate(exports):
+        for k, row in enumerate(rows):
+            if not _text(row, ID_COLUMN) and keys[i][k] not in seen_keys:
+                seen_keys.add(keys[i][k])
+                kept.add((i, k))
+
     positions: dict[str, list[tuple[int, int]]] = {}
     for i, rows in enumerate(exports):
         for k, row in enumerate(rows):
@@ -464,6 +482,7 @@ def carry_over_edits(*exports: list[dict]) -> Edits:
     filled = [list(rows) for rows in exports]
     before: dict[tuple[int, int], str] = {}
     superseded: set[tuple[int, int]] = set()
+    suppressed: set[str] = set()
     lost: dict[str, list[str]] = {}
 
     for i, rows in enumerate(exports):
@@ -489,20 +508,24 @@ def carry_over_edits(*exports: list[dict]) -> Edits:
                 continue
             (flight_id,) = found
             row = dict(rows[k])
+            taken = []
             for column in EDIT_BLANKED_COLUMNS:
                 if _text(row, column):
                     continue
                 for j, at in positions[flight_id]:
                     if value := _text(exports[j][at], column):
                         row[column] = value
-                        if column not in lost.setdefault(flight_id, []):
-                            lost[flight_id].append(column)
+                        taken.append(column)
                         break
             filled[i][k] = row
-            before[(i, k)] = flight_id
-            superseded.update(positions[flight_id])
+            if (i, k) in kept and flight_id not in suppressed:
+                suppressed.add(flight_id)
+                before[(i, k)] = flight_id
+                superseded.update(positions[flight_id])
+                if taken:
+                    lost[flight_id] = taken
 
-    return Edits(filled, before, superseded, lost)
+    return Edits(filled, before, superseded, lost, keys)
 
 
 def _warn_lost(lost: dict[str, list[str]]) -> None:

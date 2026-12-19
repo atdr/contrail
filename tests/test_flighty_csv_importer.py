@@ -595,15 +595,15 @@ def test_each_field_comes_from_the_newest_export_that_has_it(tmp_path, importer)
 
 
 def test_every_export_after_the_edit_is_filled(tmp_path, importer):
-    """Two exports since the edit, both blank: the older of them has to be
-    filled as well, or reading it under the same key would undo the newest."""
+    """Two exports since the edit, both blank: the older of them is filled as
+    well. Only the newest, the reading the CLI keeps, carries the old ID."""
     items = fetch_exports(
         tmp_path, importer, [edit_row("uuid-1", **BEFORE_EDIT)], [edit_row()], [edit_row()]
     )
 
     assert [(i.cabin_class, i.also_seen) for i in items] == [
         ("business", ["flighty_csv:uuid-1"]),
-        ("business", ["flighty_csv:uuid-1"]),
+        ("business", []),
     ]
 
 
@@ -722,3 +722,36 @@ def test_without_a_time_another_airline_is_another_flight(tmp_path, importer):
 
     assert len(items) == 2
     assert all(i.also_seen == [] for i in items)
+
+
+def test_an_edit_matched_only_in_a_reading_dedup_drops_keeps_the_old_id(tmp_path, importer):
+    """The newest export lists two rows at the departure, so its edit is
+    ambiguous. The middle export's match is dropped under the newest row's key,
+    so the old ID has to stay readable or the cabin and the link are lost."""
+    from contrail.cli import _dedup
+
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row()],
+        [edit_row(), edit_row(number="1234")],
+    )
+
+    kept = _dedup(items)
+    assert "flighty_csv:uuid-1" in kept
+    assert kept["flighty_csv:uuid-1"].cabin_class == "business"
+
+
+def test_no_warning_once_the_newest_export_has_the_fields_again(tmp_path, importer, capsys):
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row()],
+        [edit_row(**BEFORE_EDIT)],
+    )
+
+    # The older copy after the edit is still filled.
+    assert [i.cabin_class for i in items] == ["business", "business"]
+    assert "edited in Flighty" not in capsys.readouterr().err
