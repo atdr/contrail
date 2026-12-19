@@ -379,6 +379,11 @@ in and the newest wins, since Flighty names them `FlightyExport-YYYY-MM-DD.csv` 
 them newest-first. Re-importing the same flight is free — Flighty's own id keeps its key stable, so
 nothing is re-priced and nothing is rewritten.
 
+Keep the older exports too. A flight changed with Flighty's "edit any flight" is exported without
+its id and with cabin, reason, seat and PNR blank, though the app still shows them. contrail fills
+those from the export before the edit and says so on every sync, and that older file is then the
+only one holding them (see [docs/parsing.md](docs/parsing.md#an-edited-flight-loses-fields-in-the-export)).
+
 **An export is your entire flight history in one file.** Keep it out of any public repository.
 
 Two details worth knowing:
@@ -488,6 +493,9 @@ joined = log.merge(export, left_on="flighty_id", right_on="Flight Flighty ID")
 
 `BA16` is the example that shows why this is worth having: its two legs join to seat 13K in
 business and seat 1A in first, against two separate emissions figures.
+
+A flight edited in Flighty has no id in exports taken after the edit, so join an older export to
+find its seat and PNR: the old id stays in `source_id` or `also_seen_as`.
 
 A collapsed codeshare puts one Flighty id in `source_id` and the other in `also_seen_as`. Both
 describe the same physical flight, so either joins to the same seat and PNR — taking the first

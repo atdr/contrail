@@ -500,3 +500,258 @@ def test_rows_with_no_departure_at_all_still_get_their_own_keys(importer, sample
     keys = [i.source_id for i in importer.parse(out.getvalue().splitlines(keepends=True))]
 
     assert keys == ["row:2019-05-17:SFO-LHR", "row:2019-05-17:SFO-LHR#2"]
+
+
+# -- a flight edited in Flighty loses fields in the export (atdr/contrail#132) -
+
+EDIT_HEADER = [
+    "Date",
+    "Airline",
+    "Flight",
+    "From",
+    "To",
+    "Canceled",
+    "Gate Departure (Scheduled)",
+    "Gate Arrival (Scheduled)",
+    "PNR",
+    "Seat",
+    "Seat Type",
+    "Cabin Class",
+    "Flight Reason",
+    "Flight Flighty ID",
+]
+
+
+def edit_row(flight_id="", departure="2020-07-19T07:00", number="6157", **cells):
+    """BRS-GVA on 2020-07-19, blank in every column an edit blanks."""
+    row = {
+        "Date": "2020-07-19",
+        "Airline": "EZY",
+        "Flight": number,
+        "From": "BRS",
+        "To": "GVA",
+        "Canceled": "false",
+        "Gate Departure (Scheduled)": departure,
+        "Gate Arrival (Scheduled)": "",
+        "Flight Flighty ID": flight_id,
+    }
+    return [{**row, **cells}.get(column, "") for column in EDIT_HEADER]
+
+
+BEFORE_EDIT = {
+    "PNR": "ABC123",
+    "Seat": "1A",
+    "Seat Type": "WINDOW",
+    "Cabin Class": "BUSINESS",
+    "Flight Reason": "LEISURE",
+}
+
+
+def fetch_exports(tmp_path, importer, *exports):
+    """Write each export, oldest first, dated a month apart, and read them back."""
+    for month, rows in enumerate(exports, 1):
+        write_export(tmp_path / f"FlightyExport-2026-{month:02d}-01.csv", EDIT_HEADER, rows)
+    return list(importer.fetch({"path": str(tmp_path)}))
+
+
+def test_an_edited_flight_takes_blank_fields_from_the_export_before_the_edit(
+    tmp_path, importer, capsys
+):
+    """The issue's reproduction: Flighty's edit drops the ID and blanks cabin,
+    reason, seat and PNR in the export. The older export still holds them."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", Canceled="true", **BEFORE_EDIT)],
+        [edit_row()],
+    )
+
+    (flight,) = items
+    assert flight.source_id == "row:2020-07-19:BRS-GVA"
+    assert (flight.cabin_class, flight.flight_reason) == ("business", "leisure")
+    assert [flight.raw[c] for c in ("PNR", "Seat", "Seat Type")] == ["ABC123", "1A", "WINDOW"]
+    # Every other fact follows the newest export: the edit is what corrected it.
+    assert flight.cancelled is False
+    # The older reading is not yielded on its own, but its key stays joinable.
+    assert flight.also_seen == ["flighty_csv:uuid-1"]
+    err = capsys.readouterr().err
+    assert "1 flight edited in Flighty lost PNR, Seat, Seat Type, Cabin Class, Flight Reason" in err
+    assert "keep the older export" in err
+
+
+def test_each_field_comes_from_the_newest_export_that_has_it(tmp_path, importer):
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row("uuid-1", **{**BEFORE_EDIT, "Seat": "2B", "PNR": ""})],
+        [edit_row(**{"Cabin Class": "ECONOMY"})],
+    )
+
+    (flight,) = items
+    assert (flight.raw["Seat"], flight.raw["PNR"]) == ("2B", "ABC123")
+    # A field the edited row states is its own, never replaced.
+    assert flight.cabin_class == "economy"
+
+
+def test_every_export_after_the_edit_is_filled(tmp_path, importer):
+    """Two exports since the edit, both blank: the older of them is filled as
+    well. Only the newest, the reading the CLI keeps, carries the old ID."""
+    items = fetch_exports(
+        tmp_path, importer, [edit_row("uuid-1", **BEFORE_EDIT)], [edit_row()], [edit_row()]
+    )
+
+    assert [(i.cabin_class, i.also_seen) for i in items] == [
+        ("business", ["flighty_csv:uuid-1"]),
+        ("business", []),
+    ]
+
+
+def test_a_flight_that_keeps_its_id_follows_the_newest_export(tmp_path, importer, capsys):
+    """The narrower trigger from the issue: only the edit drops the ID, so a
+    field cleared on a flight that kept its ID was cleared on purpose."""
+    items = fetch_exports(
+        tmp_path, importer, [edit_row("uuid-1", **BEFORE_EDIT)], [edit_row("uuid-1")]
+    )
+
+    assert [(i.cabin_class, i.flight_reason) for i in items] == [
+        (None, None),
+        ("business", "leisure"),
+    ]
+    assert "edited in Flighty" not in capsys.readouterr().err
+
+
+def test_a_flight_that_never_had_an_id_follows_the_newest_export(tmp_path, importer):
+    items = fetch_exports(tmp_path, importer, [edit_row(**BEFORE_EDIT)], [edit_row()])
+
+    assert [i.cabin_class for i in items] == [None, "business"]
+    assert all(i.also_seen == [] for i in items)
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        pytest.param(edit_row(departure="2020-07-19T19:00"), id="another departure"),
+        pytest.param(edit_row(departure="", number="6158"), id="no time, another number"),
+        pytest.param(edit_row(number="6157K"), id="a row that does not parse"),
+    ],
+)
+def test_a_row_that_may_be_another_flight_takes_nothing(tmp_path, importer, after):
+    items = fetch_exports(tmp_path, importer, [edit_row("uuid-1", **BEFORE_EDIT)], [after])
+
+    assert len(items) == 2
+    assert all(i.also_seen == [] for i in items)
+
+
+def test_without_a_time_the_number_pairs_the_edit(tmp_path, importer):
+    """Flighty strips a leading zero, which is no reason to miss the edit."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", departure="", number="0617", **BEFORE_EDIT)],
+        [edit_row(departure="", number="617")],
+    )
+
+    (flight,) = items
+    assert flight.cabin_class == "business"
+
+
+def test_two_candidates_for_one_edit_take_nothing(tmp_path, importer):
+    """A codeshare listed twice at the departure: which row is the edit is a
+    guess, so neither takes the older fields."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row(), edit_row(number="1234")],
+    )
+
+    assert len(items) == 3
+    assert all(i.also_seen == [] for i in items)
+
+
+def test_only_the_edited_flight_of_two_on_one_day_is_filled(tmp_path, importer):
+    """Two flights on one route and day, only the evening one edited. The
+    morning keeps its ID in the newest export, so it is no candidate."""
+    morning = {"departure": "2020-07-19T07:00", "number": "6157"}
+    evening = {"departure": "2020-07-19T19:00", "number": "6159"}
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [
+            edit_row("uuid-m", **morning, **{"Cabin Class": "ECONOMY"}),
+            edit_row("uuid-e", **evening, **BEFORE_EDIT),
+        ],
+        [edit_row("uuid-m", **morning, **{"Cabin Class": "ECONOMY"}), edit_row(**evening)],
+    )
+
+    from contrail.cli import _dedup
+
+    kept = _dedup(items).values()
+    assert sorted((i.source_id, i.cabin_class, tuple(i.also_seen)) for i in kept) == [
+        ("row:2020-07-19:BRS-GVA", "business", ("flighty_csv:uuid-e",)),
+        ("uuid-m", "economy", ()),
+    ]
+
+
+# -- review of atdr/contrail#135 ----------------------------------------------
+
+
+def test_rows_with_no_date_do_not_pair_across_routes(tmp_path, importer):
+    """No Date on either row leaves no date and route to compare, so the
+    departure alone would pair two different routes."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", Date="", **BEFORE_EDIT)],
+        [edit_row(Date="", From="LHR", To="JFK")],
+    )
+
+    assert len(items) == 2
+    assert all(i.also_seen == [] for i in items)
+
+
+def test_without_a_time_another_airline_is_another_flight(tmp_path, importer):
+    """BAW16 and UAL16 on one route and day share a number and nothing else."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", departure="", number="16", Airline="BAW", **BEFORE_EDIT)],
+        [edit_row(departure="", number="16", Airline="UAL")],
+    )
+
+    assert len(items) == 2
+    assert all(i.also_seen == [] for i in items)
+
+
+def test_an_edit_matched_only_in_a_reading_dedup_drops_keeps_the_old_id(tmp_path, importer):
+    """The newest export lists two rows at the departure, so its edit is
+    ambiguous. The middle export's match is dropped under the newest row's key,
+    so the old ID has to stay readable or the cabin and the link are lost."""
+    from contrail.cli import _dedup
+
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row()],
+        [edit_row(), edit_row(number="1234")],
+    )
+
+    kept = _dedup(items)
+    assert "flighty_csv:uuid-1" in kept
+    assert kept["flighty_csv:uuid-1"].cabin_class == "business"
+
+
+def test_no_warning_once_the_newest_export_has_the_fields_again(tmp_path, importer, capsys):
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", **BEFORE_EDIT)],
+        [edit_row()],
+        [edit_row(**BEFORE_EDIT)],
+    )
+
+    # The older copy after the edit is still filled.
+    assert [i.cabin_class for i in items] == ["business", "business"]
+    assert "edited in Flighty" not in capsys.readouterr().err
