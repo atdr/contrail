@@ -20,6 +20,7 @@ Passport.panel = (() => {
     countryName,
     routeName,
     visualCategory,
+    UNKNOWN,
   } = Passport.format;
   const { QUALITY, completed } = Passport.aggregate;
 
@@ -47,12 +48,15 @@ Passport.panel = (() => {
     route: { eyebrow: "Route", match: (value) => (f) => f.route === value },
     airport: {
       eyebrow: "Airport",
-      match: (value) => (f) => f.origin === value || f.destination === value,
+      // A missing code is the Unknown entry the split rankings give its half.
+      match: (value) => (f) =>
+        (f.origin || UNKNOWN) === value || (f.destination || UNKNOWN) === value,
     },
     country: {
       eyebrow: "Country",
       label: countryName,
-      match: (value) => (f) => f.start?.country === value || f.end?.country === value,
+      match: (value) => (f) =>
+        (f.start?.country || UNKNOWN) === value || (f.end?.country || UNKNOWN) === value,
     },
     carrier: {
       eyebrow: "Operating airline",
