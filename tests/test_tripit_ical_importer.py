@@ -263,3 +263,19 @@ def test_extract_operating_flight_ignores_terminal_lines():
     """'Terminal TERM 4 SATELLITE, Gate' must not read as an airline and number."""
     assert extract_operating_flight("Terminal TERM 4 SATELLITE, Gate ") == (None, None)
     assert extract_operating_flight("") == (None, None)
+
+
+def test_a_calendar_that_parsed_vouches_for_its_emptiness():
+    """atdr/contrail#105: an empty but valid calendar is a statement that there
+    are no flights, unlike a body that is not a calendar at all."""
+    importer = TripItICalImporter(resolver=AirlineResolver(lookup=False))
+    assert importer.vouched is False
+
+    assert list(importer.parse(b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")) == []
+    assert importer.vouched is True
+
+
+def test_a_bare_event_is_not_a_calendar_and_vouches_for_nothing():
+    importer = TripItICalImporter(resolver=AirlineResolver(lookup=False))
+    list(importer.parse(b"BEGIN:VEVENT\r\nEND:VEVENT\r\n"))
+    assert importer.vouched is False

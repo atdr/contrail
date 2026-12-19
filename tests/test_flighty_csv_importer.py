@@ -265,3 +265,13 @@ def test_export_files_sorts_newest_first(tmp_path):
         "FlightyExport-2026-08-15.csv",
         "FlightyExport-2024-05-01.csv",
     ]
+
+
+def test_an_export_found_vouches_and_no_export_does_not(tmp_path, importer, sample_flighty_path):
+    """atdr/contrail#105: a path matching no file is the state the old guard was
+    written for, so it vouches for nothing; an export found does."""
+    assert list(importer.fetch({"path": str(tmp_path)})) == []
+    assert importer.vouched is False
+
+    list(importer.fetch({"path": str(sample_flighty_path)}))
+    assert importer.vouched is True

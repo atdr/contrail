@@ -163,6 +163,9 @@ class TripItICalImporter:
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()
+        # See ``Importer``. Set once a body parses as a whole calendar; an HTTP
+        # error or a body that is not iCal raises before it, as it always has.
+        self.vouched = False
 
     def fetch(self, config: dict) -> Iterable[FlightRecord | UnparsedEvent]:
         url = config.get("url") or config.get("ical_url")
@@ -183,6 +186,7 @@ class TripItICalImporter:
         resolves any codeshare it operates, with no lookup needed.
         """
         cal = Calendar.from_ical(ical_bytes)
+        self.vouched = cal.name == "VCALENDAR"
         events = [c for c in cal.walk() if c.name == "VEVENT" and is_flight_event(c)]
 
         parsed = [self._read_event(c) for c in events]

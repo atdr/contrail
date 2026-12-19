@@ -68,7 +68,7 @@ it hasn't seen before — nothing is ever double-counted or re-priced.
 
 ```text
 contrail init [--yaml] [--output PATH]
-contrail sync [--config PATH] [--csv-path PATH] [--dry-run | --passport]
+contrail sync [--config PATH] [--csv-path PATH] [--force] [--dry-run | --passport]
 contrail passport [--config PATH] [--csv-path PATH] [--output PATH] [--format FORMAT] [--open]
 contrail importers
 ```
@@ -76,6 +76,9 @@ contrail importers
 `--dry-run` fetches and parses flights and prints what _would_ be written, without calling the
 emissions API or touching the CSV. Use it when testing a parsing change, or when you'd rather not
 spend API calls. It doesn't need `TIM_API_KEY` set.
+
+`--force` lets a source that was read but holds no flights at all cancel more than two upcoming
+ones; see "What a sync may change".
 
 `contrail importers` lists which importers exist and which are configured.
 
@@ -306,9 +309,14 @@ That boundary is also what makes cancellation safe to infer at all: TripIt's
 feed only carries recent and upcoming trips, so a _past_ flight leaving it just
 means it aged out, while a _future_ one leaving it genuinely means something.
 
-If the feed returns no flights whatsoever, contrail refuses to cancel anything
-and exits non-zero, on the grounds that an empty feed is far more likely to be
-broken than to mean every trip was called off.
+A feed that is a valid calendar with no flights left in it is read as exactly
+that: cancelling the last trip you had booked marks it cancelled, and a few
+quiet months with nothing upcoming are a normal, successful sync. Two guards
+remain. If nothing could be read at all (a feed that is not a calendar, an
+export path that matches no file), contrail refuses to cancel anything and exits
+non-zero. And a source that was read but holds no flights may cancel at most
+two upcoming flights in one run, since a revoked feed URL might look the same as
+an empty calendar; past that the sync refuses and asks for `--force`.
 
 **There is deliberately no cumulative column.** The CSV is a record of flights; totalling it is
 the job of whatever reads it. `contrail sync` prints the current total, and one line of your tool
