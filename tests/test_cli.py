@@ -2192,3 +2192,138 @@ def test_a_leftover_departure_two_records_share_is_not_paired():
 
     assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
     assert [f.key for f, _ in plan.key_clashes] == [evening.key]
+
+
+# -- a flight edited in Flighty loses fields in the export (atdr/contrail#132) -
+
+EDIT_HEADER = (
+    "Date,Airline,Flight,From,To,Canceled,Gate Departure (Scheduled),"
+    "Gate Arrival (Scheduled),PNR,Seat,Cabin Class,Flight Reason,Flight Flighty ID"
+)
+
+
+def _edit_line(day="2020-07-19", time="07:00", number="6157", cabin="", flight_id="", **kw):
+    """One BRS-GVA row; ``cabin`` and a reason only before Flighty's edit blanks them."""
+    cancelled = kw.get("cancelled", "false")
+    reason = kw.get("reason", "LEISURE" if cabin else "")
+    pnr, seat = ("ABC123", "1A") if cabin else ("", "")
+    return (
+        f"{day},EZY,{number},BRS,GVA,{cancelled},{day}T{time},,{pnr},{seat},{cabin},"
+        f"{reason},{flight_id}"
+    )
+
+
+def _exports(directory, *exports):
+    """Write each export, oldest first, dated a month apart."""
+    directory.mkdir(exist_ok=True)
+    for month, lines in enumerate(exports, 1):
+        (directory / f"FlightyExport-2026-{month:02d}-01.csv").write_text(
+            "\n".join([EDIT_HEADER, *lines]) + "\n"
+        )
+
+
+@pytest.fixture
+def exports(env, monkeypatch):
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(env / "flighty"))
+    return env / "flighty"
+
+
+def test_a_log_rebuilt_after_an_edit_keeps_the_cabin_and_the_correction(env, exports, capsys):
+    """The issue's flight: wrongly marked cancelled, then corrected with
+    Flighty's edit, which drops the ID and blanks the cabin and reason. Rebuilt
+    from both exports it was priced as cancelled, the older export's reading."""
+    _exports(
+        exports,
+        [_edit_line(cabin="BUSINESS", flight_id="uuid-1", cancelled="true")],
+        [_edit_line()],
+    )
+
+    assert run_sync(["sync"]) == 0
+
+    (row,) = read_csv(env / "flight_emissions.csv")
+    assert (row["source_id"], row["also_seen_as"]) == (
+        "row:2020-07-19:BRS-GVA",
+        "flighty_csv:uuid-1",
+    )
+    assert (row["status"], row["cabin_class_known"], row["flight_reason"]) == (
+        "",
+        "business",
+        "leisure",
+    )
+    assert row["emissions_kg_actual"] == "300.0"
+    assert "1 flight edited in Flighty lost" in capsys.readouterr().err
+
+
+def test_a_stored_flight_keeps_its_id_and_counts_after_an_edit(env, exports):
+    """Stored from the export before the edit. An export between that called it
+    off stays the older reading, so it no longer cancels the departed row."""
+    _exports(exports, [_edit_line(cabin="BUSINESS", flight_id="uuid-1")])
+    assert run_sync(["sync"]) == 0
+    FakeProvider.seen = []
+
+    _exports(
+        exports,
+        [_edit_line(cabin="BUSINESS", flight_id="uuid-1")],
+        [_edit_line(cabin="BUSINESS", flight_id="uuid-1", cancelled="true")],
+        [_edit_line()],
+    )
+    assert run_sync(["sync"]) == 0
+
+    (row,) = read_csv(env / "flight_emissions.csv")
+    assert (row["source_id"], row["also_seen_as"]) == (
+        "uuid-1",
+        "flighty_csv:row:2020-07-19:BRS-GVA",
+    )
+    assert (row["status"], row["cabin_class_known"]) == ("", "business")
+    assert row["emissions_kg_actual"] == "300.0"
+    assert FakeProvider.seen == []  # nothing re-priced
+
+    assert run_sync(["sync"]) == 0
+    assert read_csv(env / "flight_emissions.csv") == [row]
+
+
+def test_only_the_edited_of_two_flights_on_one_day_changes_key(env, exports):
+    """Both had IDs; only the evening one was edited. The morning keeps its ID,
+    so it is matched by key and the evening by its old ID through the link."""
+    morning = _edit_line(time="07:00", cabin="ECONOMY", flight_id="uuid-m")
+    _exports(exports, [morning, _edit_line(time="19:00", cabin="BUSINESS", flight_id="uuid-e")])
+    assert run_sync(["sync"]) == 0
+    FakeProvider.seen = []
+
+    _exports(
+        exports,
+        [morning, _edit_line(time="19:00", cabin="BUSINESS", flight_id="uuid-e")],
+        [morning, _edit_line(time="19:00")],
+    )
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [(r["source_id"], r["cabin_class_known"], r["also_seen_as"]) for r in rows] == [
+        ("uuid-m", "economy", ""),
+        ("uuid-e", "business", "flighty_csv:row:2020-07-19:BRS-GVA"),
+    ]
+    assert FakeProvider.seen == []
+
+    (env / "flight_emissions.csv").unlink()
+    assert run_sync(["sync"]) == 0
+    rebuilt = read_csv(env / "flight_emissions.csv")
+    assert [(r["source_id"], r["cabin_class_known"]) for r in rebuilt] == [
+        ("uuid-m", "economy"),
+        ("row:2020-07-19:BRS-GVA", "business"),
+    ]
+
+
+def test_a_flight_deleted_in_flighty_is_still_read_from_an_older_export(env, exports):
+    """An ID gone from the newest export with no edit to replace it, beside one
+    that was edited: the deleted flight is read from the older export, as before."""
+    deleted = "2020-07-20,EZY,6158,GVA,BRS,false,2020-07-20T10:00,,,,ECONOMY,,uuid-2"
+    _exports(exports, [_edit_line(cabin="BUSINESS", flight_id="uuid-1"), deleted], [_edit_line()])
+
+    assert run_sync(["sync"]) == 0
+
+    rows = read_csv(env / "flight_emissions.csv")
+    assert [(r["source_id"], r["cabin_class_known"]) for r in rows] == [
+        ("row:2020-07-19:BRS-GVA", "business"),
+        ("uuid-2", "economy"),
+    ]

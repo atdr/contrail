@@ -30,9 +30,11 @@ from __future__ import annotations
 
 import csv
 import re
+import sys
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from contrail.airlines import AirlineResolver
 from contrail.airports import timezone_for
@@ -78,6 +80,9 @@ SUMMARY_COLUMNS = (
     "Cabin Class",
     "Gate Departure (Scheduled)",
 )
+
+
+ID_COLUMN = "Flight Flighty ID"
 
 
 def _text(row: dict, column: str) -> str:
@@ -192,11 +197,19 @@ class FlightyCSVImporter:
         for export in exports:
             with open(export, newline="", encoding="utf-8-sig") as f:
                 tables.append(list(csv.DictReader(f)))
+        edits = carry_over_edits(*tables)
+        if edits.lost:
+            _warn_lost(edits.lost)
         # Numbered across every export at once, so one flight keeps one key
         # whichever exports happen to list it (:func:`fallback_ids`).
-        for rows, fallbacks in zip(tables, fallback_ids(*tables), strict=True):
-            for row, fallback in zip(rows, fallbacks, strict=True):
-                yield self._build(row, fallback)
+        for i, (rows, fallbacks) in enumerate(zip(edits.rows, fallback_ids(*tables), strict=True)):
+            for k, (row, fallback) in enumerate(zip(rows, fallbacks, strict=True)):
+                if (i, k) in edits.superseded:
+                    continue
+                item = self._build(row, fallback)
+                if before := edits.before.get((i, k)):
+                    item.also_seen.append(f"{self.id}:{before}")
+                yield item
 
     def parse(self, lines: Iterable[str]) -> Iterator[FlightRecord | UnparsedEvent]:
         """Turn one open export into FlightRecords and UnparsedEvents.
@@ -217,7 +230,7 @@ class FlightyCSVImporter:
         the key to join a contrail row back to everything the export holds that
         contrail does not store — seat, PNR, tail number, terminals.
         """
-        return _text(row, "Flight Flighty ID")
+        return _text(row, ID_COLUMN)
 
     def _build(self, row: dict, fallback: str) -> FlightRecord | UnparsedEvent:
         origin = _text(row, "From").upper()
@@ -340,7 +353,9 @@ def fallback_ids(*exports: list[dict]) -> list[list[str]]:
     flight listed in several exports at one departure gets one key in all of
     them. A departure changed between two exports is two slots and so two keys,
     and the run reports the pair as two flights of one source on one route: the
-    remedy is removing the older export, since each export is the whole history.
+    remedy is removing the older export once the newest lists every flight in it
+    with the same detail. Not before: after an edit, an older export can be the
+    only file holding a flight's cabin, seat and PNR (:func:`carry_over_edits`).
     """
     bases = [[_base_id(row) for row in rows] for rows in exports]
     slots: list[list[tuple | None]] = []
@@ -375,6 +390,126 @@ def fallback_ids(*exports: list[dict]) -> list[list[str]]:
                 file_keys.append(f"{b}#{order[b][slot]}")
         keys.append(file_keys)
     return keys
+
+
+# The columns Flighty's "edit any flight" blanks in the export rather than
+# changes (atdr/contrail#132), in the order the warning names them.
+EDIT_BLANKED_COLUMNS = ("PNR", "Seat", "Seat Type", "Cabin Class", "Flight Reason")
+
+
+class Edits(NamedTuple):
+    """What :func:`carry_over_edits` found, by ``(export, row)`` position."""
+
+    #: The exports, each edited row's blanks filled from before the edit.
+    rows: list[list[dict]]
+    #: Each edited row's Flighty ID from before the edit.
+    before: dict[tuple[int, int], str]
+    #: Every row of an ID an edit replaced, none of which is read on its own.
+    superseded: set[tuple[int, int]]
+    #: The columns filled, per ID from before the edit.
+    lost: dict[str, list[str]]
+
+
+def _same_edit(edited: dict, before: dict) -> bool:
+    """Whether a row without an ID can be the edit of a row with one.
+
+    Date and route, then the departure when both state one, or else the flight
+    number: the checks ``resync.same_flight`` makes, for the same reason. A
+    route flown twice in a day must not lend one flight's cabin to the other.
+    Flighty strips a leading zero, so numbers are compared without one.
+    """
+    if _base_id(edited) != _base_id(before):
+        return False
+    a, b = _departure_text(edited), _departure_text(before)
+    if a and b:
+        return a == b
+    return _text(edited, "Flight").lstrip("0") == _text(before, "Flight").lstrip("0")
+
+
+def carry_over_edits(*exports: list[dict]) -> Edits:
+    """Fill what Flighty's edit blanked from the exports before the edit.
+
+    A flight changed with "edit any flight" is exported with no ID and with
+    ``EDIT_BLANKED_COLUMNS`` empty, though the app still shows them, while an
+    older export holds them under the old ID (atdr/contrail#132). Read as it
+    stands, the newest export prices the flight as economy, and an older export
+    that called the flight off still calls it off through the old ID.
+
+    An edit is recognised by exactly that shape: a row without an ID, in an
+    export where an ID it matches (:func:`_same_edit`) is no longer listed,
+    though an older export lists it. Each blank in those columns is filled from
+    the newest export before the edit that has a value. Everything else follows
+    the edited row, which is the point of the edit: a corrected cancellation, a
+    time, the airline. A field cleared on a flight that kept its ID, or on one
+    that never had an ID, was cleared on purpose and stays clear.
+
+    Only one to one. Two rows that could be the edit, or two vanished IDs one
+    row could replace, change nothing, nor does a row that would not parse.
+    The rows of the old ID are not read on their own, so the reading from
+    before the edit cannot outvote it; the edited row carries the old ID
+    instead, which keeps it matched to a stored row under that ID and keeps the
+    export join (``also_seen_as``) working.
+    """
+    positions: dict[str, list[tuple[int, int]]] = {}
+    for i, rows in enumerate(exports):
+        for k, row in enumerate(rows):
+            if flight_id := _text(row, ID_COLUMN):
+                positions.setdefault(flight_id, []).append((i, k))
+
+    filled = [list(rows) for rows in exports]
+    before: dict[tuple[int, int], str] = {}
+    superseded: set[tuple[int, int]] = set()
+    lost: dict[str, list[str]] = {}
+
+    for i, rows in enumerate(exports):
+        # Listed in no export up to this one, so only in older ones; its
+        # newest row is what an edit here replaced.
+        gone = {
+            flight_id: exports[at[0][0]][at[0][1]]
+            for flight_id, at in positions.items()
+            if at[0][0] > i
+        }
+        candidates = {
+            k: [flight_id for flight_id, old in gone.items() if _same_edit(row, old)]
+            for k, row in enumerate(rows)
+            if not _text(row, ID_COLUMN) and _text(row, "Flight").isdigit()
+        }
+        claims: dict[str, int] = {}
+        for found in candidates.values():
+            for flight_id in found:
+                claims[flight_id] = claims.get(flight_id, 0) + 1
+
+        for k, found in candidates.items():
+            if len(found) != 1 or claims[found[0]] != 1:
+                continue
+            (flight_id,) = found
+            row = dict(rows[k])
+            for column in EDIT_BLANKED_COLUMNS:
+                if _text(row, column):
+                    continue
+                for j, at in positions[flight_id]:
+                    if value := _text(exports[j][at], column):
+                        row[column] = value
+                        if column not in lost.setdefault(flight_id, []):
+                            lost[flight_id].append(column)
+                        break
+            filled[i][k] = row
+            before[(i, k)] = flight_id
+            superseded.update(positions[flight_id])
+
+    return Edits(filled, before, superseded, lost)
+
+
+def _warn_lost(lost: dict[str, list[str]]) -> None:
+    """Option 1 of atdr/contrail#132, once the merge has done what it can."""
+    columns = [c for c in EDIT_BLANKED_COLUMNS if any(c in found for found in lost.values())]
+    count = len(lost)
+    print(
+        f"{count} flight{'' if count == 1 else 's'} edited in Flighty lost "
+        f"{', '.join(columns)} in the newest export. Taken from an older export, which "
+        "is now the only file that holds them: keep the older export.",
+        file=sys.stderr,
+    )
 
 
 def migrate_fallback_keys(rows: list[dict]) -> list[dict]:
