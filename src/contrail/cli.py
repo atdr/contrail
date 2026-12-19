@@ -160,10 +160,15 @@ def _remap_ordinals(rows, items) -> Remap:
     # Keys stored as another row's link are spoken for too: handing one to a
     # displaced record would file it against the row that lists it.
     linked: set[str] = set()
+    # Except to a record that already answers to that row under another key:
+    # each key a row answers to, its own and its links, to the row's links.
+    links_of: dict[str, list[str]] = {}
     for row in rows:
         if base := _ordinal_base(row.get("source", ""), row.get("source_id", "")):
             groups.setdefault(base, ([], []))[0].append(row)
         linked.update(resync.links(row))
+        for key in (row_key(row), *resync.links(row)):
+            links_of[key] = resync.links(row)
     flight_keys = {item.key for item in items if isinstance(item, FlightRecord)}
     for item in items:
         # An unparsed reading of a key that also parsed is dropped later, and
@@ -218,12 +223,30 @@ def _remap_ordinals(rows, items) -> Remap:
             if (key := f"{base}#{n}" if n > 1 else base) not in in_use and key not in linked
         )
         renames = {old: new for old, new in pairs.items() if old != new}
-        renames.update({old: next(spare) for old in displaced})
+        for item in feed:
+            if item.key in displaced:
+                renames[item.key] = _own_link(item, base, links_of, in_use) or next(spare)
+                in_use.add(renames[item.key])
         remap.renames.update(renames)
         if uncertain:
             remap.clashes.extend(_clashing([i for g in left_feed for i in g], renames, by_key))
         remap.untimed.extend(_untimed(stored, feed, renames, by_key, linked))
     return remap
+
+
+def _own_link(item, base: str, links_of: dict[str, list[str]], in_use: set[str]) -> str | None:
+    """A free numbered key on ``base`` that the row ``item`` answers to links.
+
+    A record that carries another key of its own, as a flight edited in Flighty
+    carries its old ID (atdr/contrail#132), is matched to its row by that key.
+    The number it was given when displaced last time is one of the row's links,
+    and taking the next spare number instead adds a link on every sync.
+    """
+    for alias in item.also_seen:
+        for key in links_of.get(alias, []):
+            if key not in in_use and _ordinal_base(*key.split(":", 1)) == base:
+                return key
+    return None
 
 
 def _untimed(

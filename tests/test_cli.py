@@ -2283,6 +2283,47 @@ def test_a_stored_flight_keeps_its_id_and_counts_after_an_edit(env, exports):
     assert read_csv(env / "flight_emissions.csv") == [row]
 
 
+@pytest.mark.parametrize("edited_first", [True, False], ids=["edit earlier", "edit later"])
+def test_an_edit_beside_a_flight_that_never_had_an_id(env, exports, edited_first):
+    """atdr/contrail#130's numbered keys: both rows lack an ID after the edit,
+    so the edited flight joins the numbering. An earlier one takes the stored
+    manual flight's key, which reconciliation moves back."""
+    edit_time, manual_time = ("07:00", "19:00") if edited_first else ("19:00", "07:00")
+    manual = _edit_line(time=manual_time, number="6159", cabin="ECONOMY")
+    _exports(exports, [_edit_line(time=edit_time, cabin="BUSINESS", flight_id="uuid-e"), manual])
+    assert run_sync(["sync"]) == 0
+    stored = read_csv(env / "flight_emissions.csv")
+    FakeProvider.seen = []
+
+    _exports(
+        exports,
+        [_edit_line(time=edit_time, cabin="BUSINESS", flight_id="uuid-e"), manual],
+        [_edit_line(time=edit_time), manual],
+    )
+    assert run_sync(["sync"]) == 0
+
+    rows = {r["flight_number"]: r for r in read_csv(env / "flight_emissions.csv")}
+    assert len(rows) == 2
+    assert rows["6157"]["source_id"] == "uuid-e"
+    assert rows["6157"]["cabin_class_known"] == "business"
+    assert {k: rows[k]["source_id"] for k in rows} == {
+        r["flight_number"]: r["source_id"] for r in stored
+    }
+    assert FakeProvider.seen == []
+    after = read_csv(env / "flight_emissions.csv")
+    assert run_sync(["sync"]) == 0
+    assert read_csv(env / "flight_emissions.csv") == after
+
+    # Rebuilt from the same exports, the edited flight is still business.
+    (env / "flight_emissions.csv").unlink()
+    assert run_sync(["sync"]) == 0
+    rebuilt = {r["flight_number"]: r for r in read_csv(env / "flight_emissions.csv")}
+    assert {k: r["cabin_class_known"] for k, r in rebuilt.items()} == {
+        "6157": "business",
+        "6159": "economy",
+    }
+
+
 def test_only_the_edited_of_two_flights_on_one_day_changes_key(env, exports):
     """Both had IDs; only the evening one was edited. The morning keeps its ID,
     so it is matched by key and the evening by its old ID through the link."""
@@ -2312,6 +2353,31 @@ def test_only_the_edited_of_two_flights_on_one_day_changes_key(env, exports):
         ("uuid-m", "economy"),
         ("row:2020-07-19:BRS-GVA", "business"),
     ]
+
+
+def test_a_displaced_record_keeps_the_number_its_own_row_links():
+    """The unit form of the churn above: a record matched to its row by
+    another key takes back the number that row already links, past links on
+    other keys, rather than the next spare number."""
+    base = "row:2026-09-20:LHR-JFK"
+    edit = _at(8, source="flighty_csv", source_id=base, also_seen=["flighty_csv:uuid-e"])
+    manual = _at(19, source="flighty_csv", source_id=f"{base}#2", number="175")
+    rows = [
+        _stored_at(19, source="flighty_csv", source_id=base, flight_number="175"),
+        _stored_at(
+            8,
+            source="flighty_csv",
+            source_id="uuid-e",
+            also_seen_as=f"flighty_csv:codeshare flighty_csv:{base}#3",
+        ),
+    ]
+
+    plan = reconcile(rows, [edit, manual], [], FROZEN_NOW)
+
+    assert {f.key: r["source_id"] for r, f, _ in plan.updates} == {
+        f"flighty_csv:{base}": base,
+        f"flighty_csv:{base}#3": "uuid-e",
+    }
 
 
 def test_a_flight_deleted_in_flighty_is_still_read_from_an_older_export(env, exports):
