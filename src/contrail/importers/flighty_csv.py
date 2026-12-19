@@ -160,10 +160,16 @@ def export_files(path: str) -> list[Path]:
     )
 
 
+# What :func:`fallback_ids` writes for a row with a date and a route and no
+# UUID. See ``Importer.ordinal_key``.
+ORDINAL_KEY_RE = re.compile(r"^(?P<base>row:\d{4}-\d{2}-\d{2}:[^:#-]+-[^:#-]+)(?:#\d+)?$")
+
+
 class FlightyCSVImporter:
     """Reads flights from one or more Flighty CSV exports."""
 
     id = "flighty_csv"
+    ordinal_key = ORDINAL_KEY_RE
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()

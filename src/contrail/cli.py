@@ -6,8 +6,10 @@ import argparse
 import sys
 import traceback
 import webbrowser
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
+from itertools import count
 from pathlib import Path
 from typing import NamedTuple
 
@@ -97,6 +99,201 @@ def _dedup(items) -> dict:
     for item in items:
         seen.setdefault(item.key, item)
     return seen
+
+
+def _ordinal_base(source: str, source_id: str) -> str | None:
+    """The date and route a numbered key counts from, or None for any other key."""
+    pattern = getattr(IMPORTERS.get(source), "ordinal_key", None)
+    match = pattern.match(source_id) if pattern else None
+    return f"{source}:{match['base']}" if match else None
+
+
+class Remap(NamedTuple):
+    """What ``_remap_ordinals`` decided: renames, old key to new, and two kinds
+    of record and stored row to report."""
+
+    renames: dict[str, str]
+    # Filed by key against a row that departs at another time, because the
+    # departures could not settle which row is which.
+    clashes: list[tuple[FlightRecord, dict]]
+    # Given a row's key on departure order alone, against the source's own
+    # numbering.
+    guesses: list[tuple[FlightRecord, dict]]
+    # Stored as a new flight beside a stored row on its date and route, where
+    # a missing time left the departures unable to say which flight is which.
+    untimed: list[tuple[FlightRecord, dict]]
+
+
+def _remap_ordinals(rows, items) -> Remap:
+    """Move numbered keys onto the stored rows they describe (atdr/contrail#130).
+
+    A source with no ids of its own keys a record on its date and route,
+    ``#2`` onwards for a repeat, numbered in departure order and recomputed on
+    every read (``Importer.ordinal_key``). An earlier flight added later on a
+    stored route and day takes the stored flight's number, which then moves to
+    ``#2``, and matching by key would file the new flight against the stored
+    row and add the stored one again. So within one source, date and route:
+
+    1. A record whose departure is exactly a stored row's takes that row's key,
+       and the row keeps it: the file is not rewritten.
+    2. The records and rows left over, those that state a time, are paired in
+       departure order when there are as many of each. A row's key may no
+       longer follow the source's numbering, once step 1 has kept one, so a
+       retimed flight is found by where it sits among the others rather than
+       by its number. One of each is a flight retimed; more than one is a
+       guess, reported where it overrides the source's numbering.
+    3. A record left holding a key that went to another is renumbered onto the
+       first number that is neither stored, linked from a row, nor in use.
+       Everything else keeps the key the source gave it.
+
+    Only where the departures can decide. A departure that two records, or two
+    rows, share has no single answer, and neither has a different count of
+    records and rows left over. The first keeps the source's numbering, the
+    second keeps step 1, and in both a record then filed by key against a row
+    that departs at another time is returned as a clash to report: it may be
+    the duplicate this exists to stop. A side that states no time takes no
+    part, so where neither does the source's numbering stands, unreported.
+
+    A stored flight is a row of the source, or a numbered key another source's
+    row holds in ``also_seen_as``, at that row's departure: a flight folded
+    into a TripIt row is still stored, and its number must not move.
+
+    ``items`` are the run's records and unparsed events, one per key.
+    """
+    groups: dict[str, tuple[list[dict], list]] = {}
+    # Keys stored as another row's link are spoken for too: handing one to a
+    # displaced record would file it against the row that lists it.
+    linked: set[str] = set()
+    for row in rows:
+        own = _ordinal_base(row.get("source", ""), row.get("source_id", ""))
+        if own:
+            groups.setdefault(own, ([], []))[0].append(row)
+        linked.update(resync.links(row))
+        # A numbered key folded into another row is a stored flight too, at
+        # that row's departure, or its record finds no row and is renumbered
+        # on every sync. Several of one row's keys in one group, a codeshare
+        # listed twice, are one flight: the first stands for them all.
+        aliases: dict[str, str] = {}
+        for link in sorted(resync.links(row)):
+            source, _, source_id = link.partition(":")
+            if (base := _ordinal_base(source, source_id)) and base != own:
+                aliases.setdefault(base, link)
+        for base, link in aliases.items():
+            source, _, source_id = link.partition(":")
+            alias = {**row, "source": source, "source_id": source_id, OWNER: row}
+            groups.setdefault(base, ([], []))[0].append(alias)
+    flight_keys = {item.key for item in items if isinstance(item, FlightRecord)}
+    for item in items:
+        # An unparsed reading of a key that also parsed is dropped later, and
+        # follows its key's rename, so it holds no key of its own.
+        if isinstance(item, UnparsedEvent) and item.key in flight_keys:
+            continue
+        if base := _ordinal_base(item.source, item.source_id):
+            groups.setdefault(base, ([], []))[1].append(item)
+
+    remap = Remap({}, [], [], [])
+    for base, (stored, feed) in groups.items():
+        if not feed:
+            continue
+        by_key = {row_key(row): row for row in stored}
+        stored_at: dict[datetime, list[dict]] = {}
+        for row in stored:
+            if (departure := resync.row_departure(row)) is not None:
+                stored_at.setdefault(departure, []).append(row)
+        feed_at: dict[datetime, list[FlightRecord]] = {}
+        for item in feed:
+            if isinstance(item, FlightRecord) and (departure := resync.flight_marks(item)[0]):
+                feed_at.setdefault(departure, []).append(item)
+
+        shared = stored_at.keys() & feed_at.keys()
+        if any(len(stored_at[t]) > 1 or len(feed_at[t]) > 1 for t in shared):
+            remap.clashes.extend(_clashing([i for g in feed_at.values() for i in g], {}, by_key))
+            remap.untimed.extend(_untimed(stored, feed, {}, by_key, linked))
+            continue
+
+        pairs = {feed_at[t][0].key: row_key(stored_at[t][0]) for t in shared}
+        left_feed = [feed_at[t] for t in sorted(feed_at.keys() - shared)]
+        left_stored = [stored_at[t] for t in sorted(stored_at.keys() - shared)]
+        uncertain = bool(left_feed and left_stored)
+        if (
+            uncertain
+            and len(left_feed) == len(left_stored)
+            and all(len(group) == 1 for group in left_feed + left_stored)
+        ):
+            uncertain = False
+            for (item,), (row,) in zip(left_feed, left_stored, strict=True):
+                pairs[item.key] = row_key(row)
+                if len(left_feed) > 1 and item.key != row_key(row):
+                    remap.guesses.append((item, _owner(row)))
+
+        taken = set(pairs.values())
+        displaced = [i.key for i in feed if i.key not in pairs and i.key in taken]
+        kept = {i.key for i in feed if i.key not in pairs and i.key not in taken}
+        in_use = taken | kept | set(by_key)
+        spare = (
+            key
+            for n in count(1)
+            if (key := f"{base}#{n}" if n > 1 else base) not in in_use and key not in linked
+        )
+        renames = {old: new for old, new in pairs.items() if old != new}
+        renames.update({old: next(spare) for old in displaced})
+        remap.renames.update(renames)
+        if uncertain:
+            remap.clashes.extend(_clashing([i for g in left_feed for i in g], renames, by_key))
+        remap.untimed.extend(_untimed(stored, feed, renames, by_key, linked))
+    return remap
+
+
+# Marks the stand-in ``_remap_ordinals`` builds for a numbered key stored only
+# as another row's link, with the row that holds it.
+OWNER = "_owner"
+
+
+def _owner(row: dict) -> dict:
+    """The stored row itself, for a stand-in built from one of its links."""
+    return row.get(OWNER, row)
+
+
+def _untimed(
+    stored, feed, renames: dict[str, str], by_key: dict, linked: set[str]
+) -> list[tuple[FlightRecord, dict]]:
+    """The records of one date and route about to be stored as new flights
+    beside a stored row, where the record or a stored row states no time.
+
+    Without times the numbering cannot be checked, so an earlier flight added
+    later may have taken the stored flight's key, and this new one may be the
+    stored flight again. Reported only on the sync that adds the row.
+    """
+    if not stored:
+        return []
+    untimed_rows = [row for row in stored if resync.row_departure(row) is None]
+    return [
+        (item, _owner(untimed_rows[0] if untimed_rows else stored[0]))
+        for item in feed
+        if isinstance(item, FlightRecord)
+        and (key := renames.get(item.key, item.key)) not in by_key
+        and key not in linked
+        and (untimed_rows or resync.flight_marks(item)[0] is None)
+    ]
+
+
+def _clashing(records, renames: dict[str, str], by_key: dict) -> list[tuple[FlightRecord, dict]]:
+    """The records filed by key, after ``renames``, against a stored row that
+    departs at another time than they do."""
+    return [
+        (item, _owner(by_key[key]))
+        for item in records
+        if (key := renames.get(item.key, item.key)) in by_key
+        and resync.row_departure(by_key[key]) not in (None, item.departure_time)
+    ]
+
+
+def _rekeyed(item, renames: dict[str, str]):
+    """A record or unparsed event under its remapped key, or itself."""
+    if item.key not in renames:
+        return item
+    source_id = renames[item.key].removeprefix(f"{item.source}:")
+    return replace(item, source_id=source_id, also_seen=list(item.also_seen))
 
 
 class Evidence(NamedTuple):
@@ -308,6 +505,17 @@ class Reconciliation:
         # flown twice in a day. Dropped, and the flight gets a row of its own.
         self.unlinks: list[tuple[dict, str]] = []
         self.conflicts: list[tuple[str, list[FlightRecord], tuple]] = []
+        # A record filed by its numbered key against a stored row that departs
+        # at another time, because a shared departure left the numbering
+        # ambiguous (``_remap_ordinals``).
+        self.key_clashes: list[tuple[FlightRecord, dict]] = []
+        # A record given a stored row's key on departure order alone, against
+        # the source's own numbering (``_remap_ordinals``).
+        self.order_guesses: list[tuple[FlightRecord, dict]] = []
+        # A new flight beside a stored row on its date and route, where a
+        # missing time means it may be that stored flight again
+        # (``_remap_ordinals``).
+        self.untimed_repeats: list[tuple[FlightRecord, dict]] = []
         # A new flight, and another source's flight on the same route a day
         # either side: (new, the other's label, the other's source).
         self.near_misses: list[tuple[FlightRecord, str, str]] = []
@@ -352,6 +560,11 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
     """
     plan = Reconciliation()
     by_key = {row_key(row): row for row in existing_rows}
+    # First, so every key below is the one the record will be stored under.
+    remap = _remap_ordinals(existing_rows, [*_dedup(flights).values(), *_dedup(unparsed).values()])
+    renames, plan.key_clashes, plan.order_guesses, plan.untimed_repeats = remap
+    flights = [_rekeyed(flight, renames) for flight in flights]
+    unparsed = [_rekeyed(event, renames) for event in unparsed]
     deduped = _dedup(flights)
     # Read before collapsing, which folds a stated cancellation from either
     # record into the survivor. What counts here is a record speaking for its
@@ -927,6 +1140,36 @@ def _describe(plan: Reconciliation) -> None:
             "a row from the log does not stick, because the next sync writes it again.",
             file=sys.stderr,
         )
+    for flight, row in plan.key_clashes:
+        print(
+            f"WARNING: {flight.source} lists {_label(flight)} under the key of the stored "
+            f"{_row_label(row)}, which departs at another time.\n"
+            "  contrail cannot tell which stored row is which, because two entries on that "
+            "route and day share a departure time, or flights were added or removed there "
+            "while others changed time. So the flight is matched by its number, and one of "
+            "them may be counted twice. Check the log for that route and day, and delete a "
+            "duplicated row by hand.",
+            file=sys.stderr,
+        )
+    for flight, row in plan.order_guesses:
+        print(
+            f"WARNING: {flight.source} lists {_label(flight)}, and no stored row departs at "
+            f"its time. It is matched to the stored {_row_label(row)} in departure order, "
+            "since more than one flight on that route and day changed time.\n"
+            "  If that pairs the wrong flights, correct departure_time on the stored rows "
+            "so each matches its flight.",
+            file=sys.stderr,
+        )
+    for flight, row in plan.untimed_repeats:
+        print(
+            f"WARNING: {flight.source} lists {_label(flight)} as a new flight, on the same "
+            f"route and day as the stored {_row_label(row)}.\n"
+            "  One of them has no departure time, so contrail cannot check which is which. "
+            "If an earlier flight was added after the stored one, the stored flight may now "
+            "be logged twice and the earlier one not at all. Check the log for that route "
+            "and day, and delete a duplicated row by hand.",
+            file=sys.stderr,
+        )
     for label, legs, through in plan.conflicts:
         print(
             f"WARNING: {label} is reported both as {len(legs)} legs "
@@ -1049,6 +1292,12 @@ def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
         print(f"  DAY OFF?  {_label(flight)} is one day off {label}")
     for a, b in plan.kept_apart:
         print(f"  TWICE?    {_label(a)} and {_label(b)} kept as two flights")
+    for flight, row in plan.key_clashes:
+        print(f"  CLASH?    {_label(flight)} matched by key to {_row_label(row)}")
+    for flight, row in plan.order_guesses:
+        print(f"  ORDER?    {_label(flight)} matched in departure order to {_row_label(row)}")
+    for flight, row in plan.untimed_repeats:
+        print(f"  UNTIMED?  {_label(flight)} added beside {_row_label(row)}, no time to check")
     return 0
 
 

@@ -27,6 +27,14 @@ class Importer(Protocol):
     # Leaving it out keeps the old rule: only a source that returned something
     # may cancel.
 
+    # Optional, read with ``getattr(importer, "ordinal_key", None)``: a compiled
+    # pattern matching the ``source_id`` of a record keyed on its date and route
+    # and numbered ``#2`` onwards for a repeat, with the unnumbered part in a
+    # group named ``base``. Such a number is recomputed from the source on every
+    # read, so reconciliation may move it onto the stored row with the same
+    # departure (``cli._remap_ordinals``). Leave it out for a source whose ids
+    # are its own.
+
     def fetch(self, config: dict) -> Iterable[FlightRecord | UnparsedEvent]:
         """Yield everything this source knows about.
 
