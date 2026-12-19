@@ -24,6 +24,7 @@ from contrail.config import (
 )
 from contrail.emissions import get_provider
 from contrail.importers import IMPORTERS, get_importer
+from contrail.importers.flighty_csv import migrate_fallback_keys
 from contrail.models import FlightRecord, UnparsedEvent
 from contrail.passport import DEFAULT_OUTPUT_PATH
 from contrail.passport import render_if_changed as render_passport
@@ -314,6 +315,8 @@ class Reconciliation:
         # Departed rows their own source now says were called off, by key.
         self.stated_cancellations: list[dict] = []
         self.restorations: list[dict] = []
+        # Departed unparsed rows whose own record now parses, priced this run.
+        self.upgrades: list[dict] = []
 
     @property
     def repriceable(self) -> list[FlightRecord]:
@@ -457,6 +460,25 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
             plan.updates.append((row, flight, changed))
             if resync.restored(row) and not flight.cancelled:
                 plan.restorations.append(row)
+        elif resync.upgradable(row) and not (
+            flight.identity
+            and _stored_owner(
+                by_identity.get(flight.identity, []),
+                flight,
+                members[key],
+                feed_evidence,
+                claimed,
+                [],
+            )
+        ):
+            # Departed, but it never had a figure to freeze: the source could
+            # not be parsed when the row was written, and now can. Priced once,
+            # a route average for a departed flight, and frozen from then on.
+            # Not when another row already counts the flight, as one source's
+            # priced row beside another's placeholder may: that would be a
+            # second figure for one flight, so the placeholder stays as it is.
+            plan.updates.append((row, flight, resync.differences(row, flight)))
+            plan.upgrades.append(row)
         else:
             # Departed, so the route, the date and the figures are settled. A
             # blank is not: adding a Flighty export to a log built from TripIt is
@@ -959,6 +981,11 @@ def _describe(plan: Reconciliation) -> None:
             f"{len(plan.unlinks)} link(s) from an earlier sync joined two flights its own "
             "source lists separately; separated, and each flight keeps or gets its own row."
         )
+    if plan.upgrades:
+        print(
+            f"{len(plan.upgrades)} past flight(s) stored unparsed can now be read; "
+            "pricing them once."
+        )
     if plan.restorations:
         print(f"{len(plan.restorations)} cancelled flight(s) reappeared and were restored.")
     if plan.cancellations:
@@ -1063,6 +1090,8 @@ def _sync(args, config: Config) -> int:
     # run would otherwise bump sync_timestamp daily and commit in contrail-gh
     # even when not one figure moved.
     snapshot = [dict(row) for row in existing_rows]
+    # After the snapshot, so a key rewritten here reaches the file.
+    existing_rows = migrate_fallback_keys(existing_rows)
 
     flights, unparsed, vouched = collect(config)
 

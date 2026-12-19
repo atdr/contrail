@@ -169,10 +169,46 @@ A key that parsed is never also queued as unparsed — that would write two rows
 under one key and discard the priced flight.
 
 Flighty's `Flight Flighty ID` is a UUID, present and unique on every row of a
-real export, so it needs no fallback in practice — but there is one, for the same
-reason TripIt has one. It is also the join key: `also_seen_as` carries it onto
-whichever row ends up owning the flight, so a contrail row can be joined back to
-the seat, PNR and tail number that only the export holds. See the README.
+real export that hasn't been edited. A manual record, or a flight changed with
+Flighty's "edit any flight", has none, so there is a fallback:
+`row:YYYY-MM-DD:FROM-TO`, numbered `#2` on for the same route twice in a day in
+departure order, exactly as `openflights_csv` keys its rows. Date and route
+only, so correcting the number, airline, cabin or time keeps the key; a new key
+would be a second row for an unparsed flight, which claims no identity to be
+matched on. Whether two such rows are one flight is reconciliation's call (see
+[resync.md](resync.md#one-flight-two-sources)). A row with no date or route
+keeps the older fallback of every legible column.
+
+The numbering runs across every export read together, not file by file, so a
+flight listed in several exports at one departure has one key in all of them;
+numbered per file, an older export listing a morning and an evening flight and a
+newer one listing only the evening would give the evening the morning's key.
+The departure is the first one that parses, the same one the record carries. A
+departure that changed between two exports is two keys, reported as two flights
+of one source on one route; removing the older export is the remedy, since each
+export is the whole history.
+
+The numbers are ordinal, as OpenFlights' are, and share their one limit: a
+flight added later on the same date and route with an _earlier_ departure than
+one already stored takes the earlier number, so the stored flight's key moves to
+`#2`. The next sync then finds the new flight under the stored flight's key and
+adds the stored flight again under the new one. It takes two flights on one
+route and day, at least one of them without a stable id, entered at different
+times. No stored ownership of a number is kept, in either importer; correcting
+it means deleting the duplicated row by hand.
+
+Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,
+written by earlier releases) are rewritten to the new key as the log is loaded
+(`flighty_csv.migrate_fallback_keys`), along with any `also_seen_as` link to
+them. The one exception is a date and route held by two such rows, or by one
+beside a row already on the new key: which is `#2` depends on the export's
+departure order, so those keep their old keys. A parsed one then gains an
+`also_seen_as` entry on the next sync; an unparsed one is written a second time,
+once, and the older copy can be deleted by hand.
+
+The UUID is also the join key: `also_seen_as` carries it onto whichever row ends
+up owning the flight, so a contrail row can be joined back to the seat, PNR and
+tail number that only the export holds. See the README.
 
 ## The test fixture's airport codes are real
 
