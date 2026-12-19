@@ -1930,6 +1930,24 @@ def test_a_displaced_record_skips_every_number_already_stored():
     assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#3"]
 
 
+def test_a_stored_route_the_feed_no_longer_lists_is_left_alone():
+    """A numbered row on a route and day this run's records never mention takes
+    no part in the remap, and does not disturb a route the feed does list."""
+    gone = stored(
+        source="openflights_csv",
+        source_id="2026-09-21:LHR-JFK",
+        flight_date="2026-09-21",
+        departure_time="2026-09-21T09:00:00+00:00",
+    )
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([gone, _stored_at(18)], [morning, evening], [], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
+    assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#2"]
+    assert plan.key_clashes == []
+
+
 def test_an_unparsed_entry_that_took_the_stored_number_is_renumbered():
     """An earlier flight that cannot be parsed takes the stored key too, and
     without a number of its own it would be dropped as a key that parsed."""

@@ -172,6 +172,8 @@ def _remap_ordinals(rows, items) -> Remap:
 
     remap = Remap({}, [], [])
     for base, (stored, feed) in groups.items():
+        if not feed:
+            continue
         by_key = {row_key(row): row for row in stored}
         stored_at: dict[datetime, list[dict]] = {}
         for row in stored:
@@ -205,8 +207,12 @@ def _remap_ordinals(rows, items) -> Remap:
         taken = set(pairs.values())
         displaced = [i.key for i in feed if i.key not in pairs and i.key in taken]
         kept = {i.key for i in feed if i.key not in pairs and i.key not in taken}
-        in_use = taken | kept | linked | set(by_key)
-        spare = (key for n in count(1) if (key := f"{base}#{n}" if n > 1 else base) not in in_use)
+        in_use = taken | kept | set(by_key)
+        spare = (
+            key
+            for n in count(1)
+            if (key := f"{base}#{n}" if n > 1 else base) not in in_use and key not in linked
+        )
         renames = {old: new for old, new in pairs.items() if old != new}
         renames.update({old: next(spare) for old in displaced})
         remap.renames.update(renames)
