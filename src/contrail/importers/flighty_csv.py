@@ -413,17 +413,22 @@ class Edits(NamedTuple):
 def _same_edit(edited: dict, before: dict) -> bool:
     """Whether a row without an ID can be the edit of a row with one.
 
-    Date and route, then the departure when both state one, or else the flight
-    number: the checks ``resync.same_flight`` makes, for the same reason. A
-    route flown twice in a day must not lend one flight's cabin to the other.
-    Flighty strips a leading zero, so numbers are compared without one.
+    Date and route, which both must state, then the departure when both state
+    one, or else the airline and flight number: the checks
+    ``resync.same_flight`` makes, for the same reason. A route flown twice in a
+    day must not lend one flight's cabin to the other. Flighty strips a leading
+    zero, so numbers are compared without one.
     """
-    if _base_id(edited) != _base_id(before):
+    base = _base_id(edited)
+    if base is None or base != _base_id(before):
         return False
     a, b = _departure_text(edited), _departure_text(before)
     if a and b:
         return a == b
-    return _text(edited, "Flight").lstrip("0") == _text(before, "Flight").lstrip("0")
+    # A number alone is shared across airlines: BAW16 and UAL16.
+    return _text(edited, "Airline").upper() == _text(before, "Airline").upper() and (
+        _text(edited, "Flight").lstrip("0") == _text(before, "Flight").lstrip("0")
+    )
 
 
 def carry_over_edits(*exports: list[dict]) -> Edits:

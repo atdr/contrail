@@ -692,3 +692,33 @@ def test_only_the_edited_flight_of_two_on_one_day_is_filled(tmp_path, importer):
         ("row:2020-07-19:BRS-GVA", "business", ("flighty_csv:uuid-e",)),
         ("uuid-m", "economy", ()),
     ]
+
+
+# -- review of atdr/contrail#135 ----------------------------------------------
+
+
+def test_rows_with_no_date_do_not_pair_across_routes(tmp_path, importer):
+    """No Date on either row leaves no date and route to compare, so the
+    departure alone would pair two different routes."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", Date="", **BEFORE_EDIT)],
+        [edit_row(Date="", From="LHR", To="JFK")],
+    )
+
+    assert len(items) == 2
+    assert all(i.also_seen == [] for i in items)
+
+
+def test_without_a_time_another_airline_is_another_flight(tmp_path, importer):
+    """BAW16 and UAL16 on one route and day share a number and nothing else."""
+    items = fetch_exports(
+        tmp_path,
+        importer,
+        [edit_row("uuid-1", departure="", number="16", Airline="BAW", **BEFORE_EDIT)],
+        [edit_row(departure="", number="16", Airline="UAL")],
+    )
+
+    assert len(items) == 2
+    assert all(i.also_seen == [] for i in items)
