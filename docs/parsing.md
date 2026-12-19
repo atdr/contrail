@@ -193,17 +193,19 @@ A flight added later on the same date and route with an _earlier_ departure than
 one already stored takes the earlier number, and the stored flight's moves to
 `#2`. Reconciliation puts it back: a record whose departure is exactly a stored
 row's, in one source, date and route, takes that row's key, and the new flight
-the first number nothing else holds (see
-[resync.md](resync.md#one-flight-two-sources)). The stored row keeps its key,
-so the file is not rewritten for it.
+the first number nothing else holds. The stored row keeps its key, so the file
+is not rewritten for it, and a flight retimed later is found by its place in
+departure order rather than its number (see
+[resync.md](resync.md#one-flight-two-sources)).
 
-What remains is where there is no departure to go by, and in either importer:
-a row with a bare date, which OpenFlights rows often are, or a departure that
-two entries share. There the numbering stands, and the next sync finds the new
+What remains is where the departures cannot decide, in either importer: a row
+with a bare date, which OpenFlights rows often are, a departure that two entries
+share, or a flight added or removed in the same sync as another on that route
+and day is retimed. There the numbering stands, and the next sync finds the new
 flight under the stored flight's key and adds the stored flight again under the
 new one. It takes two flights on one route and day, entered at different times.
-A shared departure is reported when it files a flight against a row departing at
-another time; a missing one is not. Correcting it means deleting the duplicated
+The last two are reported when they file a flight against a row departing at
+another time; a missing time is not. Correcting it means deleting the duplicated
 row by hand.
 
 Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,

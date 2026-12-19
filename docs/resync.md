@@ -148,13 +148,18 @@ called off and rebooked on the same route, two flights with one of them flown.
   twice in a day `#2` onwards in departure order, afresh on every read. So an
   earlier flight added later takes a stored flight's number. Before anything is
   matched, `cli._remap_ordinals` gives a record the key of the stored row of its
-  source, date and route with exactly its departure, and a record left holding
-  a key that went elsewhere the first number not stored, linked or in use. The
-  stored row keeps its key. Only where each departure is held by one record and
-  one row: a side with no time changes nothing, and a departure two entries
-  share keeps the source's numbering, with a warning (`CLASH?` in a dry run)
-  when that files a flight against a row departing at another time. See
-  [parsing.md](parsing.md#identity).
+  source, date and route with exactly its departure. The stored row keeps its
+  key, so a row's number may no longer follow the source's. The records and rows
+  left over, those stating a time, are then paired in departure order when there
+  are as many of each: that is how a retimed flight finds its row. One of each
+  is a flight retimed; several is a guess, warned about (`ORDER?` in a dry run)
+  where it overrides the source's numbering. A record left holding a key that
+  went elsewhere takes the first number not stored, linked or in use. A side
+  with no time takes no part. A departure two entries share keeps the source's
+  numbering, and a different count of records and rows left over (a flight
+  added or removed while another was retimed) keeps only the exact matches; in
+  both, a flight then filed against a row departing at another time is warned
+  about (`CLASH?` in a dry run). See [parsing.md](parsing.md#identity).
 - **An unparsed event links by identity too**, when it recovered a whole
   route and date. Any row of another source may absorb it, parsed or unparsed,
   and records its key; so may a flight or event the same run is writing. A
