@@ -1794,13 +1794,13 @@ def test_an_unparsed_row_filled_in_by_hand_is_not_repriced(env, monkeypatch, tmp
 OPENFLIGHTS_HEADER = "Date,From,To,Flight_Number,Airline"
 
 
-def _openflights_line(number, time):
-    return f"2026-03-01{f' {time}:00' if time else ''},LHR,JFK,BA{number},"
+def _openflights_line(number, time, day):
+    return f"{day}{f' {time}:00' if time else ''},LHR,JFK,BA{number},"
 
 
-def _flighty_line(number, time):
-    departure = f"2026-03-01T{time}" if time else ""
-    return f"2026-03-01,BAW,{number},LHR,JFK,false,{departure},,ECONOMY,"
+def _flighty_line(number, time, day):
+    departure = f"{day}T{time}" if time else ""
+    return f"{day},BAW,{number},LHR,JFK,false,{departure},,ECONOMY,"
 
 
 ORDINAL_SOURCES = {
@@ -1809,16 +1809,16 @@ ORDINAL_SOURCES = {
 }
 
 
-def _ordinal_export(env, monkeypatch, source):
+def _ordinal_export(env, monkeypatch, source, day="2026-03-01"):
     variable, header, line, prefix = ORDINAL_SOURCES[source]
     export = env / "export.csv"
     monkeypatch.delenv("TRIPIT_ICAL_URL")
     monkeypatch.setenv(variable, str(export))
 
     def write(*flights):
-        export.write_text("\n".join([header, *(line(n, t) for n, t in flights)]) + "\n")
+        export.write_text("\n".join([header, *(line(n, t, day) for n, t in flights)]) + "\n")
 
-    return write, f"{prefix}2026-03-01:LHR-JFK"
+    return write, f"{prefix}{day}:LHR-JFK"
 
 
 @pytest.mark.parametrize("source", sorted(ORDINAL_SOURCES))
@@ -2010,3 +2010,112 @@ def test_a_displaced_record_skips_a_number_a_row_links_to():
 
     assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#3"]
     assert plan.unlinks == []
+
+
+def _remapped_pair(env, monkeypatch, source):
+    """Two upcoming flights stored out of the importer's order: the evening one
+    on the unnumbered key, the morning one, added later, on #2, carrying a
+    reason set by hand."""
+    write, base = _ordinal_export(env, monkeypatch, source, day="2026-09-01")
+    write(("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    write(("175", "08:00"), ("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    rows = read_csv(env / "out.csv")
+    assert {r["flight_number"]: r["source_id"] for r in rows} == {"117": base, "175": f"{base}#2"}
+    for row in rows:
+        row["flight_reason"] = "business" if row["flight_number"] == "175" else "leisure"
+    write_csv(env / "out.csv", rows)
+    return write, base
+
+
+@pytest.mark.parametrize("source", sorted(ORDINAL_SOURCES))
+def test_a_retimed_flight_stored_out_of_order_keeps_its_row(env, monkeypatch, source):
+    """Review of atdr/contrail#131: the morning flight on #2 is retimed. Its
+    departure matches no row, and it used to be given #3 and stored twice."""
+    write, base = _remapped_pair(env, monkeypatch, source)
+
+    write(("175", "09:00"), ("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = {r["source_id"]: r for r in read_csv(env / "out.csv")}
+    assert sorted(rows) == [base, f"{base}#2"]
+    assert rows[f"{base}#2"]["departure_time"].startswith("2026-09-01T09:00")
+    assert rows[f"{base}#2"]["flight_reason"] == "business"
+
+
+@pytest.mark.parametrize("source", sorted(ORDINAL_SOURCES))
+def test_two_retimed_flights_stored_out_of_order_keep_their_rows(env, monkeypatch, source, capsys):
+    """Both flights retimed: neither departure matches, and the importer's
+    numbering used to swap them, moving each hand-set reason onto the other
+    flight. Paired in departure order instead, with a warning that it is."""
+    write, base = _remapped_pair(env, monkeypatch, source)
+    capsys.readouterr()
+
+    write(("175", "09:00"), ("117", "19:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = {r["flight_number"]: r for r in read_csv(env / "out.csv")}
+    assert sorted(rows) == ["117", "175"]
+    assert rows["175"]["source_id"] == f"{base}#2"
+    assert rows["175"]["flight_reason"] == "business"
+    assert rows["117"]["flight_reason"] == "leisure"
+    assert "in departure order" in capsys.readouterr().err
+
+
+def test_flights_retimed_in_the_source_order_are_not_a_guess():
+    """Paired in departure order, but as the source numbers them anyway, so
+    nothing is overridden and there is nothing to report."""
+    rows = [_stored_at(8), _stored_at(18, source_id="2026-09-20:LHR-JFK#2")]
+    morning, evening = _at(9), _at(19, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile(rows, [morning, evening], [], FROZEN_NOW)
+
+    assert [(r["source_id"], f.key) for r, f, _ in plan.updates] == [
+        ("2026-09-20:LHR-JFK", morning.key),
+        ("2026-09-20:LHR-JFK#2", evening.key),
+    ]
+    assert plan.order_guesses == []
+    assert plan.key_clashes == []
+
+
+def test_a_guess_in_departure_order_is_reported(capsys):
+    rows = [_stored_at(18), _stored_at(8, source_id="2026-09-20:LHR-JFK#2")]
+    morning, evening = _at(9, number="175"), _at(19, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile(rows, [morning, evening], [], FROZEN_NOW)
+
+    assert sorted((r["source_id"], f.flight_number) for r, f, _ in plan.updates) == [
+        ("2026-09-20:LHR-JFK", "16"),
+        ("2026-09-20:LHR-JFK#2", "175"),
+    ]
+    assert len(plan.order_guesses) == 2
+    _dry_run_report(plan, "out.csv")
+    assert "ORDER?    BA175 LHR->JFK" in capsys.readouterr().out
+
+
+def test_a_flight_added_while_another_is_retimed_is_a_clash():
+    """One more record than rows left over: which record is the retimed
+    flight has no answer, so the numbering stands and the mismatch is reported."""
+    morning = _at(8, number="175")
+    evening = _at(19, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([_stored_at(18)], [morning, evening], [], FROZEN_NOW)
+
+    assert [f.flight_number for _, f, _ in plan.updates] == ["175"]
+    assert [(f.flight_number, r["source_id"]) for f, r in plan.key_clashes] == [
+        ("175", "2026-09-20:LHR-JFK")
+    ]
+    assert plan.order_guesses == []
+
+
+def test_a_leftover_departure_two_records_share_is_not_paired():
+    """A codeshare listed twice, retimed: one departure, two records, so the
+    leftovers cannot be paired one to one."""
+    evening = _at(19)
+    codeshare = _at(19, source_id="2026-09-20:LHR-JFK#2", number="6110")
+
+    plan = reconcile([_stored_at(18)], [evening, codeshare], [], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
+    assert [f.key for f, _ in plan.key_clashes] == [evening.key]
