@@ -154,6 +154,10 @@ def _remap_ordinals(rows, items) -> Remap:
     the duplicate this exists to stop. A side that states no time takes no
     part, so where neither does the source's numbering stands, unreported.
 
+    A stored flight is a row of the source, or a numbered key another source's
+    row holds in ``also_seen_as``, at that row's departure: a flight folded
+    into a TripIt row is still stored, and its number must not move.
+
     ``items`` are the run's records and unparsed events, one per key.
     """
     groups: dict[str, tuple[list[dict], list]] = {}
@@ -161,9 +165,23 @@ def _remap_ordinals(rows, items) -> Remap:
     # displaced record would file it against the row that lists it.
     linked: set[str] = set()
     for row in rows:
-        if base := _ordinal_base(row.get("source", ""), row.get("source_id", "")):
-            groups.setdefault(base, ([], []))[0].append(row)
+        own = _ordinal_base(row.get("source", ""), row.get("source_id", ""))
+        if own:
+            groups.setdefault(own, ([], []))[0].append(row)
         linked.update(resync.links(row))
+        # A numbered key folded into another row is a stored flight too, at
+        # that row's departure, or its record finds no row and is renumbered
+        # on every sync. Several of one row's keys in one group, a codeshare
+        # listed twice, are one flight: the first stands for them all.
+        aliases: dict[str, str] = {}
+        for link in sorted(resync.links(row)):
+            source, _, source_id = link.partition(":")
+            if (base := _ordinal_base(source, source_id)) and base != own:
+                aliases.setdefault(base, link)
+        for base, link in aliases.items():
+            source, _, source_id = link.partition(":")
+            alias = {**row, "source": source, "source_id": source_id, OWNER: row}
+            groups.setdefault(base, ([], []))[0].append(alias)
     flight_keys = {item.key for item in items if isinstance(item, FlightRecord)}
     for item in items:
         # An unparsed reading of a key that also parsed is dropped later, and
@@ -206,7 +224,7 @@ def _remap_ordinals(rows, items) -> Remap:
             for (item,), (row,) in zip(left_feed, left_stored, strict=True):
                 pairs[item.key] = row_key(row)
                 if len(left_feed) > 1 and item.key != row_key(row):
-                    remap.guesses.append((item, row))
+                    remap.guesses.append((item, _owner(row)))
 
         taken = set(pairs.values())
         displaced = [i.key for i in feed if i.key not in pairs and i.key in taken]
@@ -226,6 +244,16 @@ def _remap_ordinals(rows, items) -> Remap:
     return remap
 
 
+# Marks the stand-in ``_remap_ordinals`` builds for a numbered key stored only
+# as another row's link, with the row that holds it.
+OWNER = "_owner"
+
+
+def _owner(row: dict) -> dict:
+    """The stored row itself, for a stand-in built from one of its links."""
+    return row.get(OWNER, row)
+
+
 def _untimed(
     stored, feed, renames: dict[str, str], by_key: dict, linked: set[str]
 ) -> list[tuple[FlightRecord, dict]]:
@@ -240,7 +268,7 @@ def _untimed(
         return []
     untimed_rows = [row for row in stored if resync.row_departure(row) is None]
     return [
-        (item, untimed_rows[0] if untimed_rows else stored[0])
+        (item, _owner(untimed_rows[0] if untimed_rows else stored[0]))
         for item in feed
         if isinstance(item, FlightRecord)
         and (key := renames.get(item.key, item.key)) not in by_key
@@ -253,7 +281,7 @@ def _clashing(records, renames: dict[str, str], by_key: dict) -> list[tuple[Flig
     """The records filed by key, after ``renames``, against a stored row that
     departs at another time than they do."""
     return [
-        (item, by_key[key])
+        (item, _owner(by_key[key]))
         for item in records
         if (key := renames.get(item.key, item.key)) in by_key
         and resync.row_departure(by_key[key]) not in (None, item.departure_time)
