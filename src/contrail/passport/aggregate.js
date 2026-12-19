@@ -54,13 +54,18 @@ Passport.aggregate = (() => {
   //
   // With `split`, a flight that touches several labels (its two airports, its
   // two countries) gives each an equal part of its CO2e, distance and hours,
-  // so the entries add up to the period's total rather than twice it. A label
+  // so the entries add up to the period's total rather than twice it, and an
+  // end with no label takes its half as Unknown. A label
   // given twice, a domestic flight's one country, takes both parts. The
   // flight still counts once in every entry it touches, in full.
   function aggregateBy(rows, labelsFor, { split = false } = {}) {
     const values = new Map();
     pricedCompleted(rows).forEach((flight) => {
-      const given = labelsFor(flight).filter(Boolean);
+      // Split, an end with no label keeps its half under Unknown, so the
+      // entries still add up to the total.
+      const given = split
+        ? labelsFor(flight).map((label) => label || UNKNOWN)
+        : labelsFor(flight).filter(Boolean);
       const weight = split ? 1 / given.length : 1;
       const counted = new Set();
       (split ? given : [...new Set(given)]).forEach((label) => {

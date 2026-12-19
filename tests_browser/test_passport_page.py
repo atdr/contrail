@@ -1986,3 +1986,15 @@ def test_the_maps_airport_dots_split_a_flight_between_its_ends(open_passport):
     airport(page, "LHR").hover()
     assert "CO₂e 500 kg" in tooltip_lines(page)
     expect(page.locator(".chart-tooltip")).not_to_contain_text("connected")
+
+
+def test_an_end_with_no_country_gives_its_half_to_unknown(open_passport):
+    """The half stays with its end, so the shares still add up to the whole."""
+    page = open_passport(one_flight("XXX"))
+
+    assert shares(ranking_rows(page, "airports")) == {"LHR": 50.0, "XXX": 50.0}
+    page.keyboard.press("Escape")
+
+    countries = shares(ranking_rows(page, "countries"))
+    assert countries == {"🇬🇧 United Kingdom": 50.0, "🌐 Unknown": 50.0}
+    assert sum(countries.values()) == 100.0
