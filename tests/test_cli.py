@@ -2393,3 +2393,56 @@ def test_a_flight_deleted_in_flighty_is_still_read_from_an_older_export(env, exp
         ("row:2020-07-19:BRS-GVA", "business"),
         ("uuid-2", "economy"),
     ]
+
+
+def test_a_numbered_alias_on_another_sources_row_keeps_its_number(env, monkeypatch):
+    """Review of atdr/contrail#131: the evening OpenFlights flight keeps the
+    unnumbered key, and the morning one is folded into TripIt's row as #2. Its
+    number was not counted as stored, so every sync gave the morning flight a
+    fresh one, #3, #4, and appended it to the TripIt row's links."""
+    write, base = _ordinal_export(env, monkeypatch, "openflights_csv")
+    write(("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    feed = env / "tripit.ics"
+    feed.write_text(
+        "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:morning@example.invalid\n"
+        "DTSTART:20260301T080000Z\nDTEND:20260301T160000Z\nSUMMARY:BA175 LHR to JFK\n"
+        "DESCRIPTION:[Flight] LHR to JFK\nEND:VEVENT\nEND:VCALENDAR\n"
+    )
+    monkeypatch.setenv("TRIPIT_ICAL_URL", str(feed))
+    write(("175", "08:00"), ("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = {r["source"]: r for r in read_csv(env / "out.csv")}
+    assert rows["openflights_csv"]["source_id"] == base
+    assert rows["tripit_ical"]["also_seen_as"] == f"openflights_csv:{base}#2"
+
+    snapshot = (env / "out.csv").read_text()
+    for _ in range(2):
+        assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+        assert (env / "out.csv").read_text() == snapshot
+
+
+def test_several_numbered_aliases_of_one_row_are_one_stored_flight():
+    """A TripIt row holding two of the route's OpenFlights keys, one of them
+    stale, is one flight at its departure, not two sharing it."""
+    morning_row = _stored_at(
+        8,
+        source="tripit_ical",
+        source_id="uid-morning",
+        also_seen_as="openflights_csv:2026-09-20:LHR-JFK#2 openflights_csv:2026-09-20:LHR-JFK#3",
+    )
+    rows = [morning_row, _stored_at(18)]
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile(rows, [morning, evening], [], FROZEN_NOW)
+
+    assert [(r["source_id"], f.key) for r, f, _ in plan.updates] == [
+        ("2026-09-20:LHR-JFK", "openflights_csv:2026-09-20:LHR-JFK")
+    ]
+    assert [(r["source_id"], f.key) for r, f, _ in plan.duplicates] == [
+        ("uid-morning", "openflights_csv:2026-09-20:LHR-JFK#2")
+    ]
+    assert plan.new_flights == []
+    assert plan.key_clashes == []
