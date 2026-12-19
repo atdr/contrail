@@ -1998,3 +1998,25 @@ def test_an_end_with_no_country_gives_its_half_to_unknown(open_passport):
     countries = shares(ranking_rows(page, "countries"))
     assert countries == {"🇬🇧 United Kingdom": 50.0, "🌐 Unknown": 50.0}
     assert sum(countries.values()) == 100.0
+
+
+def test_the_unknown_entries_open_the_flight_that_gave_them_half(open_passport):
+    """Unknown is a label the rows do not carry, so opening it has to read a
+    missing end as Unknown, and never match a flight with both ends known."""
+    rows = [
+        *one_flight("XXX"),
+        *one_flight("JFK", flight_number="2"),
+        *one_flight("", flight_number="3"),
+    ]
+    page = open_passport(rows)
+
+    page.locator("[data-ranking=countries]").click()
+    page.locator("#ranking-dialog-list > li", has_text="Unknown").locator("button").click()
+    panel_says(page, "Unknown", "2 flights")
+    expect(page.locator("#flight-panel-rows")).not_to_contain_text("JFK")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    page.locator("[data-ranking=airports]").click()
+    page.locator("#ranking-dialog-list > li", has_text="Unknown").locator("button").click()
+    panel_says(page, "Unknown", "1 flight")
