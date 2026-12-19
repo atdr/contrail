@@ -2003,6 +2003,19 @@ def test_a_new_timed_flight_beside_an_untimed_row_is_reported():
     assert plan.untimed_repeats == [(morning, untimed)]
 
 
+def test_a_shared_departure_does_not_hide_a_new_untimed_flight():
+    """A codeshare listed twice at the stored departure leaves the numbering
+    as it is, and a new flight with no time beside it is still reported."""
+    evening = _at(18)
+    codeshare = _at(18, source_id="2026-09-20:LHR-JFK#2", number="6110")
+    untimed = record(source="openflights_csv", source_id="2026-09-20:LHR-JFK#3", number="175")
+    row = _stored_at(18, also_seen_as="openflights_csv:2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([row], [evening, codeshare, untimed], [], FROZEN_NOW)
+
+    assert plan.untimed_repeats == [(untimed, row)]
+
+
 def test_a_new_flight_is_not_reported_where_the_times_decide():
     """Both sides state a time, so the remap has settled it; and a route with
     no stored row has nothing to repeat."""

@@ -190,6 +190,7 @@ def _remap_ordinals(rows, items) -> Remap:
         shared = stored_at.keys() & feed_at.keys()
         if any(len(stored_at[t]) > 1 or len(feed_at[t]) > 1 for t in shared):
             remap.clashes.extend(_clashing([i for g in feed_at.values() for i in g], {}, by_key))
+            remap.untimed.extend(_untimed(stored, feed, {}, by_key, linked))
             continue
 
         pairs = {feed_at[t][0].key: row_key(stored_at[t][0]) for t in shared}
@@ -221,11 +222,13 @@ def _remap_ordinals(rows, items) -> Remap:
         remap.renames.update(renames)
         if uncertain:
             remap.clashes.extend(_clashing([i for g in left_feed for i in g], renames, by_key))
-        remap.untimed.extend(_untimed(stored, feed, renames, by_key.keys() | linked))
+        remap.untimed.extend(_untimed(stored, feed, renames, by_key, linked))
     return remap
 
 
-def _untimed(stored, feed, renames: dict[str, str], held) -> list[tuple[FlightRecord, dict]]:
+def _untimed(
+    stored, feed, renames: dict[str, str], by_key: dict, linked: set[str]
+) -> list[tuple[FlightRecord, dict]]:
     """The records of one date and route about to be stored as new flights
     beside a stored row, where the record or a stored row states no time.
 
@@ -240,7 +243,8 @@ def _untimed(stored, feed, renames: dict[str, str], held) -> list[tuple[FlightRe
         (item, untimed_rows[0] if untimed_rows else stored[0])
         for item in feed
         if isinstance(item, FlightRecord)
-        and renames.get(item.key, item.key) not in held
+        and (key := renames.get(item.key, item.key)) not in by_key
+        and key not in linked
         and (untimed_rows or resync.flight_marks(item)[0] is None)
     ]
 
