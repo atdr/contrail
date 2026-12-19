@@ -119,6 +119,9 @@ class Remap(NamedTuple):
     # Given a row's key on departure order alone, against the source's own
     # numbering.
     guesses: list[tuple[FlightRecord, dict]]
+    # Stored as a new flight beside a stored row on its date and route, where
+    # a missing time left the departures unable to say which flight is which.
+    untimed: list[tuple[FlightRecord, dict]]
 
 
 def _remap_ordinals(rows, items) -> Remap:
@@ -170,7 +173,7 @@ def _remap_ordinals(rows, items) -> Remap:
         if base := _ordinal_base(item.source, item.source_id):
             groups.setdefault(base, ([], []))[1].append(item)
 
-    remap = Remap({}, [], [])
+    remap = Remap({}, [], [], [])
     for base, (stored, feed) in groups.items():
         if not feed:
             continue
@@ -218,7 +221,28 @@ def _remap_ordinals(rows, items) -> Remap:
         remap.renames.update(renames)
         if uncertain:
             remap.clashes.extend(_clashing([i for g in left_feed for i in g], renames, by_key))
+        remap.untimed.extend(_untimed(stored, feed, renames, by_key.keys() | linked))
     return remap
+
+
+def _untimed(stored, feed, renames: dict[str, str], held) -> list[tuple[FlightRecord, dict]]:
+    """The records of one date and route about to be stored as new flights
+    beside a stored row, where the record or a stored row states no time.
+
+    Without times the numbering cannot be checked, so an earlier flight added
+    later may have taken the stored flight's key, and this new one may be the
+    stored flight again. Reported only on the sync that adds the row.
+    """
+    if not stored:
+        return []
+    untimed_rows = [row for row in stored if resync.row_departure(row) is None]
+    return [
+        (item, untimed_rows[0] if untimed_rows else stored[0])
+        for item in feed
+        if isinstance(item, FlightRecord)
+        and renames.get(item.key, item.key) not in held
+        and (untimed_rows or resync.flight_marks(item)[0] is None)
+    ]
 
 
 def _clashing(records, renames: dict[str, str], by_key: dict) -> list[tuple[FlightRecord, dict]]:
@@ -456,6 +480,10 @@ class Reconciliation:
         # A record given a stored row's key on departure order alone, against
         # the source's own numbering (``_remap_ordinals``).
         self.order_guesses: list[tuple[FlightRecord, dict]] = []
+        # A new flight beside a stored row on its date and route, where a
+        # missing time means it may be that stored flight again
+        # (``_remap_ordinals``).
+        self.untimed_repeats: list[tuple[FlightRecord, dict]] = []
         # A new flight, and another source's flight on the same route a day
         # either side: (new, the other's label, the other's source).
         self.near_misses: list[tuple[FlightRecord, str, str]] = []
@@ -502,7 +530,7 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
     by_key = {row_key(row): row for row in existing_rows}
     # First, so every key below is the one the record will be stored under.
     remap = _remap_ordinals(existing_rows, [*_dedup(flights).values(), *_dedup(unparsed).values()])
-    renames, plan.key_clashes, plan.order_guesses = remap
+    renames, plan.key_clashes, plan.order_guesses, plan.untimed_repeats = remap
     flights = [_rekeyed(flight, renames) for flight in flights]
     unparsed = [_rekeyed(event, renames) for event in unparsed]
     deduped = _dedup(flights)
@@ -1100,6 +1128,16 @@ def _describe(plan: Reconciliation) -> None:
             "so each matches its flight.",
             file=sys.stderr,
         )
+    for flight, row in plan.untimed_repeats:
+        print(
+            f"WARNING: {flight.source} lists {_label(flight)} as a new flight, on the same "
+            f"route and day as the stored {_row_label(row)}.\n"
+            "  One of them has no departure time, so contrail cannot check which is which. "
+            "If an earlier flight was added after the stored one, the stored flight may now "
+            "be logged twice and the earlier one not at all. Check the log for that route "
+            "and day, and delete a duplicated row by hand.",
+            file=sys.stderr,
+        )
     for label, legs, through in plan.conflicts:
         print(
             f"WARNING: {label} is reported both as {len(legs)} legs "
@@ -1226,6 +1264,8 @@ def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
         print(f"  CLASH?    {_label(flight)} matched by key to {_row_label(row)}")
     for flight, row in plan.order_guesses:
         print(f"  ORDER?    {_label(flight)} matched in departure order to {_row_label(row)}")
+    for flight, row in plan.untimed_repeats:
+        print(f"  UNTIMED?  {_label(flight)} added beside {_row_label(row)}, no time to check")
     return 0
 
 

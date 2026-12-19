@@ -1854,16 +1854,23 @@ def test_an_earlier_flight_added_later_on_the_route_gets_its_own_row(
     assert (env / "out.csv").read_text() == snapshot
 
 
-def test_with_no_times_the_numbered_key_still_shifts(env, monkeypatch):
+def test_with_no_times_the_numbered_key_still_shifts(env, monkeypatch, capsys):
     """Where neither side states a departure there is nothing to remap on,
     and the limit in docs/parsing.md stands: the evening flight is matched
-    to the morning one's key, and stored again under #2."""
+    to the morning one's key, and stored again under #2. The sync that adds
+    it says so, and the next one, with nothing new, does not."""
     write, base = _ordinal_export(env, monkeypatch, "openflights_csv")
 
     write(("117", None))
     assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    assert "no departure time" not in capsys.readouterr().err
     write(("175", None), ("117", None))
     assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    err = capsys.readouterr().err
+    assert "BA117 LHR->JFK on 2026-03-01 [openflights_csv] as a new flight" in err
+    assert "One of them has no departure time" in err
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    assert "no departure time" not in capsys.readouterr().err
 
     rows = read_csv(env / "out.csv")
     assert sorted((r["source_id"], r["flight_number"]) for r in rows) == [
@@ -1971,6 +1978,41 @@ def test_an_unparsed_reading_of_a_remapped_key_follows_it():
 
     assert [r["source_id"] for r, _, _ in plan.updates] == ["row:2026-09-20:LHR-JFK"]
     assert plan.new_unparsed == []
+
+
+def test_a_new_flight_without_a_time_beside_a_stored_one_is_reported(capsys):
+    untimed = record(source="openflights_csv", source_id="2026-09-20:LHR-JFK#2", number="175")
+    row = _stored_at(18)
+
+    plan = reconcile([row], [untimed], [], FROZEN_NOW)
+
+    assert [f.key for f in plan.new_flights] == [untimed.key]
+    assert plan.untimed_repeats == [(untimed, row)]
+    _dry_run_report(plan, "out.csv")
+    assert "UNTIMED?  BA175 LHR->JFK" in capsys.readouterr().out
+
+
+def test_a_new_timed_flight_beside_an_untimed_row_is_reported():
+    """The stored row is the side without a time: it names the row."""
+    timed, untimed = _stored_at(6, source_id="2026-09-20:LHR-JFK#2"), _stored_at(None)
+    dawn = _at(6, source_id="2026-09-20:LHR-JFK#2")
+    morning = _at(8, source_id="2026-09-20:LHR-JFK#3", number="175")
+
+    plan = reconcile([timed, untimed], [dawn, morning], [], FROZEN_NOW)
+
+    assert plan.untimed_repeats == [(morning, untimed)]
+
+
+def test_a_new_flight_is_not_reported_where_the_times_decide():
+    """Both sides state a time, so the remap has settled it; and a route with
+    no stored row has nothing to repeat."""
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+    other = record(source="openflights_csv", source_id="2026-09-20:LHR-BOS", destination="BOS")
+
+    plan = reconcile([_stored_at(18)], [morning, evening, other], [], FROZEN_NOW)
+
+    assert len(plan.new_flights) == 2
+    assert plan.untimed_repeats == []
 
 
 def test_a_shared_departure_keeps_the_numbering_and_reports_the_clash(capsys):
