@@ -572,7 +572,17 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
     # Read before collapsing, which folds a stated cancellation from either
     # record into the survivor. What counts here is a record speaking for its
     # own key: only that can say anything about a departed row.
-    calls_off = {key for key, flight in deduped.items() if flight.cancelled}
+    # With the same source's keys a record carries from its importer, which only
+    # an edited Flighty row does: the old ID it replaced and verified as the
+    # same flight. The rows of that ID are no longer read, so the edit is the
+    # only reading left to state the cancellation (atdr/contrail#132).
+    calls_off = {
+        alias
+        for key, flight in deduped.items()
+        if flight.cancelled
+        for alias in (key, *flight.also_seen)
+        if _source_of(alias) == flight.source
+    }
     # Two kinds of row are excluded from claiming an identity.
     #
     # A cancelled one: if one source called a flight off and another says it

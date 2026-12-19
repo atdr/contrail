@@ -2448,6 +2448,23 @@ def test_several_numbered_aliases_of_one_row_are_one_stored_flight():
     assert plan.key_clashes == []
 
 
+def test_an_edit_that_calls_the_flight_off_cancels_the_row_stored_under_the_old_id(env, exports):
+    """The edited row is the flight's only reading, so its cancellation speaks
+    for the row stored under the ID it replaced."""
+    _exports(exports, [_edit_line(cabin="BUSINESS", flight_id="uuid-1")])
+    assert run_sync(["sync"]) == 0
+
+    _exports(
+        exports,
+        [_edit_line(cabin="BUSINESS", flight_id="uuid-1")],
+        [_edit_line(cancelled="true")],
+    )
+    assert run_sync(["sync"]) == 0
+
+    (row,) = read_csv(env / "flight_emissions.csv")
+    assert (row["source_id"], row["status"]) == ("uuid-1", "cancelled")
+
+
 def test_a_survivor_keeps_what_the_record_it_folds_was_also_seen_as():
     """TripIt read first keeps the row; the edited Flighty record's old ID has
     to come with its key, or the join to the older export is lost."""
