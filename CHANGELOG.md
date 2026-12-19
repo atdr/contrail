@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.2](https://github.com/atdr/contrail/compare/v0.9.1...v0.9.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **cli:** keep a route flown twice in a day as two flights ([#124](https://github.com/atdr/contrail/issues/124)) ([c43beec](https://github.com/atdr/contrail/commit/c43beecf5206bcb0437c4b5e82096b1d5e86c2cf))
+* **flighty:** key a row without an ID on date and route ([#126](https://github.com/atdr/contrail/issues/126)) ([512a82e](https://github.com/atdr/contrail/commit/512a82e6df84ffd9853cab3bfce5973cc5035151))
+* **resync:** apply a cancellation its source states after departure ([#123](https://github.com/atdr/contrail/issues/123)) ([59ff8a0](https://github.com/atdr/contrail/commit/59ff8a0bef9bd06ac01df21cff3e246eb924586d))
+* **sync:** let a source vouch for an empty feed, within a cap ([#125](https://github.com/atdr/contrail/issues/125)) ([5cbe38b](https://github.com/atdr/contrail/commit/5cbe38ba4ab4984c3217474c98d00b46c9bf1b7d)), refs [#105](https://github.com/atdr/contrail/issues/105)
+
 ## [0.9.1](https://github.com/atdr/contrail/compare/v0.9.0...v0.9.1) (2026-11-29)
 
 
