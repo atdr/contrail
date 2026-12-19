@@ -1787,3 +1787,226 @@ def test_an_unparsed_row_filled_in_by_hand_is_not_repriced(env, monkeypatch, tmp
     (kept,) = read_csv(env / "flight_emissions.csv")
     assert FakeProvider.seen == []
     assert kept["emissions_kg_economy"] == "123.0"
+
+
+# -- a numbered date and route key that shifts (atdr/contrail#130) -----------
+
+OPENFLIGHTS_HEADER = "Date,From,To,Flight_Number,Airline"
+
+
+def _openflights_line(number, time):
+    return f"2026-03-01{f' {time}:00' if time else ''},LHR,JFK,BA{number},"
+
+
+def _flighty_line(number, time):
+    departure = f"2026-03-01T{time}" if time else ""
+    return f"2026-03-01,BAW,{number},LHR,JFK,false,{departure},,ECONOMY,"
+
+
+ORDINAL_SOURCES = {
+    "openflights_csv": ("OPENFLIGHTS_CSV_PATH", OPENFLIGHTS_HEADER, _openflights_line, ""),
+    "flighty_csv": ("FLIGHTY_CSV_PATH", FLIGHTY_HEADER, _flighty_line, "row:"),
+}
+
+
+def _ordinal_export(env, monkeypatch, source):
+    variable, header, line, prefix = ORDINAL_SOURCES[source]
+    export = env / "export.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv(variable, str(export))
+
+    def write(*flights):
+        export.write_text("\n".join([header, *(line(n, t) for n, t in flights)]) + "\n")
+
+    return write, f"{prefix}2026-03-01:LHR-JFK"
+
+
+@pytest.mark.parametrize("source", sorted(ORDINAL_SOURCES))
+def test_an_earlier_flight_added_later_on_the_route_gets_its_own_row(
+    env, monkeypatch, source, capsys
+):
+    """The four steps in atdr/contrail#130: the evening flight is stored, the
+    morning one on the same route and day is added later and takes the
+    evening's number. The evening row keeps its key and its figures, and the
+    morning flight gets a row of its own."""
+    write, base = _ordinal_export(env, monkeypatch, source)
+
+    write(("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    rows = read_csv(env / "out.csv")
+    assert [r["source_id"] for r in rows] == [base]
+    rows[0]["emissions_kg_economy"] = "555.0"  # a figure only the stored row holds
+    write_csv(env / "out.csv", rows)
+
+    write(("175", "08:00"), ("117", "18:00"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    after = {r["flight_number"]: r for r in read_csv(env / "out.csv")}
+    assert sorted(after) == ["117", "175"]
+    assert after["117"]["source_id"] == base
+    assert after["117"]["emissions_kg_economy"] == "555.0"
+    assert after["175"]["source_id"] == f"{base}#2"
+    assert [f.flight_number for f in FakeProvider.seen] == ["175"]
+    assert "under the key of" not in capsys.readouterr().err
+
+    snapshot = (env / "out.csv").read_text()
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    assert (env / "out.csv").read_text() == snapshot
+
+
+def test_with_no_times_the_numbered_key_still_shifts(env, monkeypatch):
+    """Where neither side states a departure there is nothing to remap on,
+    and the limit in docs/parsing.md stands: the evening flight is matched
+    to the morning one's key, and stored again under #2."""
+    write, base = _ordinal_export(env, monkeypatch, "openflights_csv")
+
+    write(("117", None))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    write(("175", None), ("117", None))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    rows = read_csv(env / "out.csv")
+    assert sorted((r["source_id"], r["flight_number"]) for r in rows) == [
+        (base, "117"),
+        (f"{base}#2", "117"),
+    ]
+
+
+def _at(hour, source="openflights_csv", source_id="2026-09-20:LHR-JFK", **kw):
+    """A numbered record departing at ``hour`` on the route of ``record``."""
+    departure = datetime(2026, 9, 20, hour, tzinfo=UTC)
+    return record(source=source, source_id=source_id, departure_time=departure, **kw)
+
+
+def _stored_at(hour, source_id="2026-09-20:LHR-JFK", source="openflights_csv", **kw):
+    departure = f"2026-09-20T{hour:02d}:00:00+00:00" if hour is not None else ""
+    return stored(
+        source=source,
+        source_id=source_id,
+        flight_date="2026-09-20",
+        departure_time=departure,
+        **kw,
+    )
+
+
+def test_a_numbered_key_follows_the_stored_departure():
+    """The remap itself: the evening record takes the stored row's key, and the
+    morning one the first number left free."""
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([_stored_at(18)], [morning, evening], [], FROZEN_NOW)
+
+    assert [(r["source_id"], f.flight_number) for r, f, _ in plan.updates] == [
+        ("2026-09-20:LHR-JFK", "16")
+    ]
+    assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#2"]
+    assert plan.key_clashes == []
+
+
+def test_a_record_keeps_a_stored_number_the_source_no_longer_gives():
+    """A stored #3 with the same departure is kept even though the source now
+    numbers only two, and the morning record keeps the key nobody holds."""
+    row = _stored_at(18, source_id="2026-09-20:LHR-JFK#3")
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([row], [morning, evening], [], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK#3"]
+    assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK"]
+
+
+def test_a_displaced_record_skips_every_number_already_stored():
+    rows = [_stored_at(8), _stored_at(18, source_id="2026-09-20:LHR-JFK#2")]
+    dawn = _at(6, number="101")
+    morning = _at(8, source_id="2026-09-20:LHR-JFK#2")
+    evening = _at(18, source_id="2026-09-20:LHR-JFK#3")
+
+    plan = reconcile(rows, [dawn, morning, evening], [], FROZEN_NOW)
+
+    assert sorted(r["source_id"] for r, _, _ in plan.updates) == [
+        "2026-09-20:LHR-JFK",
+        "2026-09-20:LHR-JFK#2",
+    ]
+    assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#3"]
+
+
+def test_an_unparsed_entry_that_took_the_stored_number_is_renumbered():
+    """An earlier flight that cannot be parsed takes the stored key too, and
+    without a number of its own it would be dropped as a key that parsed."""
+    event = unparsed_event(source_id="2026-09-20:LHR-JFK", flight_date=date(2026, 9, 20))
+    evening = _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([_stored_at(18)], [evening], [event], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
+    assert [e.key for e in plan.new_unparsed] == ["openflights_csv:2026-09-20:LHR-JFK#2"]
+
+
+def test_an_unparsed_reading_of_a_remapped_key_follows_it():
+    """An older export's unparsed reading of a key that also parsed is dropped,
+    whichever key the parsed record ends up under."""
+    evening = _at(18, source="flighty_csv", source_id="row:2026-09-20:LHR-JFK#2")
+    older = unparsed_event(source="flighty_csv", source_id="row:2026-09-20:LHR-JFK#2")
+    row = _stored_at(18, source="flighty_csv", source_id="row:2026-09-20:LHR-JFK")
+
+    plan = reconcile([row], [evening], [older], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["row:2026-09-20:LHR-JFK"]
+    assert plan.new_unparsed == []
+
+
+def test_a_shared_departure_keeps_the_numbering_and_reports_the_clash(capsys):
+    """A codeshare listed twice shares one departure, so which of its two keys
+    owns the stored row has no single answer. The numbering stands, and the
+    morning flight filed against the evening row is reported."""
+    morning = _at(8, number="175")
+    evening = _at(18, source_id="2026-09-20:LHR-JFK#2")
+    codeshare = _at(18, source_id="2026-09-20:LHR-JFK#3", number="6110")
+    row = _stored_at(18, also_seen_as="openflights_csv:2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([row], [morning, evening, codeshare], [], FROZEN_NOW)
+
+    assert [f.flight_number for _, f, _ in plan.updates] == ["175"]
+    assert plan.key_clashes == [(morning, row)]
+    _describe(plan)
+    assert "under the key of the stored BA16 LHR->JFK on 2026-09-20" in capsys.readouterr().err
+    _dry_run_report(plan, "out.csv")
+    assert "CLASH?    BA175 LHR->JFK" in capsys.readouterr().out
+
+
+def test_two_stored_rows_on_one_departure_keep_the_numbering():
+    rows = [_stored_at(18), _stored_at(18, source_id="2026-09-20:LHR-JFK#2")]
+    evening = _at(18)
+
+    plan = reconcile(rows, [evening], [], FROZEN_NOW)
+
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
+    assert plan.key_clashes == []
+
+
+def test_a_shared_departure_already_numbered_alike_is_not_a_clash():
+    evening = _at(18)
+    codeshare = _at(18, source_id="2026-09-20:LHR-JFK#2", number="6110")
+    row = _stored_at(18, also_seen_as="openflights_csv:2026-09-20:LHR-JFK#2")
+
+    plan = reconcile(
+        [row, _stored_at(None, source_id="2026-09-20:LHR-JFK#3")],
+        [evening, codeshare],
+        [],
+        FROZEN_NOW,
+    )
+
+    assert plan.key_clashes == []
+    assert [r["source_id"] for r, _, _ in plan.updates] == ["2026-09-20:LHR-JFK"]
+
+
+def test_a_displaced_record_skips_a_number_a_row_links_to():
+    """A codeshare once listed under #2 and since removed from the source still
+    has its key on the evening row. The morning flight must not take it."""
+    row = _stored_at(18, also_seen_as="openflights_csv:2026-09-20:LHR-JFK#2")
+    morning, evening = _at(8, number="175"), _at(18, source_id="2026-09-20:LHR-JFK#2")
+
+    plan = reconcile([row], [morning, evening], [], FROZEN_NOW)
+
+    assert [f.key for f in plan.new_flights] == ["openflights_csv:2026-09-20:LHR-JFK#3"]
+    assert plan.unlinks == []
