@@ -2,6 +2,8 @@
 
 `config.json` or `config.yaml`, read from the directory you run contrail in, or
 named with `--config`. Both are gitignored: both hold secrets.
+The file is read as UTF-8, with or without the byte order
+mark that Notepad and Excel add.
 
 Everything here is optional. Two environment variables are enough to run
 contrail, and that is how the GitHub Actions template does it.

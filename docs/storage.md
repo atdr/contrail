@@ -34,6 +34,8 @@ column up by header name.
 
 ## Invariants
 
+- **The file is UTF-8.** A byte order mark is accepted on read, since Excel adds
+  one, and never written, so a file that has none stays byte for byte as it is.
 - **Every value in a row dict is a string**, so a freshly built row compares
   equal to the same row loaded back from the CSV. The no-op-write check depends
   on it, which is why every row builder must set every column.
