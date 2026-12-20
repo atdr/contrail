@@ -112,6 +112,12 @@ def test_flat_config_keys_still_work(tmp_path):
     assert config.api_key == "legacy-key"
 
 
+def test_a_byte_order_mark_does_not_stop_config_loading(tmp_path):
+    """Notepad and Excel add a BOM when a hand edited file is saved."""
+    (tmp_path / "config.json").write_bytes(b"\xef\xbb\xbf" + b'{"csv_path": "bom.csv"}')
+    assert load_config(env={}, directory=str(tmp_path)).csv_path == "bom.csv"
+
+
 def test_yaml_config(tmp_path):
     pytest.importorskip("yaml")
     (tmp_path / "config.yaml").write_text(

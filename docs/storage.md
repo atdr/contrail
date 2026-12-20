@@ -34,6 +34,10 @@ column up by header name.
 
 ## Invariants
 
+- **The file is UTF-8.** A byte order mark is accepted on read, since Excel adds
+  one, and never written. A save always rewrites the file through the csv
+  module with LF line endings, so a file saved with CRLF or unusual quoting is
+  normalized; dropping the mark is just one more part of that.
 - **Every value in a row dict is a string**, so a freshly built row compares
   equal to the same row loaded back from the CSV. The no-op-write check depends
   on it, which is why every row builder must set every column.

@@ -1,6 +1,8 @@
 """Tests for CSV storage, row normalization, and the legacy schema migration."""
 
+import builtins
 import csv
+import os
 
 import pytest
 
@@ -329,3 +331,64 @@ def test_a_csv_written_before_the_new_columns_still_loads(tmp_path):
     loaded = LocalCSVStorage(str(path)).load()
     assert loaded[0]["source"] == "tripit_ical"
     assert "also_seen_as" not in loaded[0]  # absent, not blank: back-fill, not a change
+
+
+@pytest.fixture
+def ascii_locale(monkeypatch):
+    """Simulate a locale whose preferred encoding is not UTF-8.
+
+    The C level default cannot be monkeypatched, so every text open that names
+    no ``encoding=`` is given ASCII instead, which is what a Windows code page
+    or ``LC_ALL=C`` does to it. A call that names an encoding is left alone.
+    """
+    real_open = builtins.open
+    real_fdopen = os.fdopen
+
+    def open_(file, mode="r", *args, **kwargs):
+        if "b" not in mode and not args[2:3] and kwargs.get("encoding") is None:
+            kwargs["encoding"] = "ascii"
+        return real_open(file, mode, *args, **kwargs)
+
+    def fdopen_(fd, mode="r", *args, **kwargs):
+        if "b" not in mode and kwargs.get("encoding") is None:
+            kwargs["encoding"] = "ascii"
+        return real_fdopen(fd, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", open_)
+    monkeypatch.setattr(os, "fdopen", fdopen_)
+
+
+def test_a_byte_order_mark_is_not_part_of_the_first_column(tmp_path):
+    """Excel's "CSV UTF-8" adds a BOM. Read as text, it became part of the first
+    header, so `sync_timestamp` vanished from every row and the next save wrote a
+    second, BOM prefixed column at the end of the header."""
+    path = tmp_path / "log.csv"
+    path.write_bytes(
+        b"\xef\xbb\xbf"
+        + (",".join(CSV_FIELDS) + "\n").encode()
+        + b"2026-01-01T00:00:00+00:00,tripit_ical,a\n"
+    )
+    storage = LocalCSVStorage(str(path))
+
+    rows = storage.load()
+    assert rows[0]["sync_timestamp"] == "2026-01-01T00:00:00+00:00"
+
+    storage.save(rows)
+    data = path.read_bytes()
+    assert not data.startswith(b"\xef\xbb\xbf")
+    header = data.decode("utf-8").splitlines()[0].split(",")
+    assert header == CSV_FIELDS
+    assert path.read_text(encoding="utf-8").splitlines()[1].startswith("2026-01-01T00:00:00+00:00,")
+
+
+def test_unicode_survives_a_save_outside_a_utf8_locale(tmp_path, ascii_locale):
+    """TripIt summaries carry `→` and accented place names. Written in the
+    locale's encoding, that raised after TIM had already been called."""
+    path = tmp_path / "log.csv"
+    storage = LocalCSVStorage(str(path))
+    summary = "BA1 LHR → JFK | Zürich"
+
+    storage.save([row("a", "2026-01-01", raw_summary=summary)])
+
+    assert summary.encode("utf-8") in path.read_bytes()
+    assert storage.load()[0]["raw_summary"] == summary
