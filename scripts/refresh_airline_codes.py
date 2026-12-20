@@ -220,7 +220,7 @@ def main() -> int:
     # LF, not the csv module's default CRLF: the repo normalizes line endings
     # (.gitattributes `* text=auto`), so CRLF here leaves the checked-out file
     # permanently differing from what git stores.
-    with open(OUTPUT, "w", newline="\n") as f:
+    with open(OUTPUT, "w", newline="\n", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f, fieldnames=["iata", "icao", "name", "aliases"], lineterminator="\n"
         )

@@ -151,7 +151,7 @@ class LocalCSVStorage:
     def load(self) -> list[dict]:
         if not os.path.exists(self.path):
             return []
-        with open(self.path, newline="") as f:
+        with open(self.path, newline="", encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
         return [
             migrate_legacy_row(row)
@@ -173,7 +173,7 @@ class LocalCSVStorage:
         # upcoming trips, so older history could not be re-fetched.
         fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".contrail-", suffix=".csv")
         try:
-            with os.fdopen(fd, "w", newline="") as f:
+            with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(
                     f, fieldnames=fieldnames, extrasaction="ignore", lineterminator="\n"
                 )

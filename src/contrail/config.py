@@ -313,9 +313,9 @@ def _load_file(path: Path) -> dict:
                 f"{path} needs PyYAML to read. Install it with: pip install 'contrail[yaml]'\n"
                 "(Or use config.json instead, which needs no extra dependency.)"
             ) from None
-        with open(path) as f:
+        with open(path, encoding="utf-8-sig") as f:
             return yaml.safe_load(f) or {}
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:
         return json.load(f)
 
 
