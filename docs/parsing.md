@@ -254,6 +254,14 @@ row with no date or one that would not parse. Nor does an edit matched only in
 an older export whose key a newer, unmatched row holds: that reading is not
 the one kept, so the old UUID stays readable as before.
 
+A flight Flighty wrongly marked cancelled, then corrected with that edit, is
+exported with `Canceled=false`. A row already stored as cancelled and departed is
+never changed by a sync, so it stays out of the total; the sync warns about it
+on every run instead, and the fix is by hand: clear `status`, and set
+the cabin figures if they are blank (`emissions_kg_economy`, or the cabin flown),
+as `emissions_kg_actual` is re-derived from them. See "A cancellation stated after
+departure" in [resync.md](resync.md).
+
 **Keep the older export.** It is the only file holding those fields: the CSV
 stores the cabin and the reason but not the seat or the PNR, and a log rebuilt
 without it prices the flight from the blank row.

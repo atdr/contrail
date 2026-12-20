@@ -66,6 +66,16 @@ def _grams_to_kg(grams) -> str:
 EMPTY_SOURCE_CANCEL_LIMIT = 2
 
 
+def _states_flew(flight: FlightRecord) -> bool:
+    """Whether this record says outright that the flight was not cancelled.
+
+    See ``Importer.states_not_cancelled``. Looked up by source id so a record
+    needs no flag of its own.
+    """
+    states = getattr(IMPORTERS.get(flight.source), "states_not_cancelled", None)
+    return not flight.cancelled and bool(states and states(flight))
+
+
 def collect(config: Config) -> tuple[list[FlightRecord], list[UnparsedEvent], set[str]]:
     """Run every configured source and return what they found.
 
@@ -525,6 +535,9 @@ class Reconciliation:
         self.cancellations: list[dict] = []
         # Departed rows their own source now says were called off, by key.
         self.stated_cancellations: list[dict] = []
+        # Departed rows stored as cancelled whose own source now states the
+        # flight was not. Reported only: a sync never un-cancels a departed row.
+        self.stated_flown: list[dict] = []
         self.restorations: list[dict] = []
         # Departed unparsed rows whose own record now parses, priced this run.
         self.upgrades: list[dict] = []
@@ -583,6 +596,16 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
         for alias in (key, *flight.also_seen)
         if _source_of(alias) == flight.source
     }
+    # The mirror image, from a source that states cancellation either way: keys
+    # whose own record says the flight was not cancelled. A stated cancellation
+    # under the same key wins, whichever record it came from.
+    says_flew = {
+        alias
+        for key, flight in deduped.items()
+        if _states_flew(flight)
+        for alias in (key, *flight.also_seen)
+        if _source_of(alias) == flight.source
+    } - calls_off
     # Two kinds of row are excluded from claiming an identity.
     #
     # A cancelled one: if one source called a flight off and another says it
@@ -718,6 +741,15 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
             # own key. See ``resync.called_off``.
             if resync.called_off(row, calls_off):
                 plan.stated_cancellations.append(row)
+
+    # Checked for every stored row rather than where a surviving record matched
+    # it: another source's record of the same flight may survive the collapse
+    # and be filed against that source's own row, leaving this one unvisited.
+    plan.stated_flown = [
+        row
+        for row in existing_rows
+        if not resync.is_open(row, now) and resync.stated_flown(row, says_flew)
+    ]
 
     _place_unparsed(plan, feed_unparsed, by_key, existing_rows)
 
@@ -1191,6 +1223,18 @@ def _describe(plan: Reconciliation) -> None:
             "  Both are being kept, so this journey is counted about twice. contrail can't "
             "tell which is right — the legs may have been flown in different cabins, which a "
             "single row can't express — so delete whichever you don't want.",
+            file=sys.stderr,
+        )
+    for row in plan.stated_flown:
+        print(
+            f"WARNING: {row['flight_date']} {row['origin']}->{row['destination']} is stored as "
+            f"cancelled, but {row.get('source')} now says it was not.\n"
+            "  A flight that has departed is never changed by a sync, so the row stays "
+            "cancelled and the flight stays out of the total. To count it, clear `status` on "
+            "the row, and if its cabin figures are blank, fill `emissions_kg_economy` (or the "
+            "cabin flown): a departed flight cannot be priced again, and "
+            "`emissions_kg_actual` is re-derived from them. This repeats on every sync "
+            "until you do.",
             file=sys.stderr,
         )
     for flight, label, source in plan.near_misses:

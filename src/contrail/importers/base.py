@@ -27,6 +27,14 @@ class Importer(Protocol):
     # Leaving it out keeps the old rule: only a source that returned something
     # may cancel.
 
+    # Optional ``states_not_cancelled(flight) -> bool``, read through
+    # ``cli._states_flew``: True when the record says outright that the flight was
+    # not cancelled. ``FlightRecord.cancelled`` defaults to False, which a TripIt
+    # or OpenFlights record carries without having said anything, and a blank
+    # Flighty ``Canceled`` cell is the same, so only a source that can tell the
+    # two apart provides it. Leaving it out keeps a record from speaking for a
+    # departed row stored as cancelled (atdr/contrail#138).
+
     # Optional, read with ``getattr(importer, "ordinal_key", None)``: a compiled
     # pattern matching the ``source_id`` of a record keyed on its date and route
     # and numbered ``#2`` onwards for a repeat, with the unnumbered part in a

@@ -96,6 +96,24 @@ that says the flight went, and a departed row's `status` may be a hand edit, so
 restoring would overwrite it on every sync. Restoring stays confined to open
 rows.
 
+What a sync does instead is **say so**. A departed row stored as cancelled whose
+own source now states the flight was not cancelled is reported as a `WARNING`
+on every sync and dry run (`resync.stated_flown()`,
+`Reconciliation.stated_flown`), naming the flight by date and route. Only a
+source whose records state
+cancellation either way can trigger it, which today is Flighty alone, through
+its `Canceled` column (`states_not_cancelled` on the importer, read by
+`cli._states_flew`, which counts only an explicit `false`, never a blank cell).
+A TripIt or OpenFlights record never says "not cancelled", only nothing, so it
+cannot. The same rule as a stated cancellation
+applies to whose word counts: the record under the row's own key, or one of its
+own source's earlier keys an edited row carries, and a cancellation stated for
+that key anywhere beats it. The warning writes nothing and is not a changed
+flight, so it repeats until the row is fixed by hand: clear `status`, and set
+the cabin figures if they are blank (`emissions_kg_economy`, or the cabin
+flown), because a departed flight cannot be priced again and
+`emissions_kg_actual` is re-derived from them.
+
 ## One flight, two sources
 
 Identity is `(flight_date, origin, destination)`. The first source to report a

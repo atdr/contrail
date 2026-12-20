@@ -176,6 +176,11 @@ class FlightyCSVImporter:
     id = "flighty_csv"
     ordinal_key = ORDINAL_KEY_RE
 
+    @staticmethod
+    def states_not_cancelled(flight: FlightRecord) -> bool:
+        """Only an explicit ``false``: a blank ``Canceled`` cell states nothing."""
+        return str(flight.raw.get("Canceled", "")).strip().lower() == "false"
+
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()
         # See ``Importer``: an export found vouches, a path matching none does not.
