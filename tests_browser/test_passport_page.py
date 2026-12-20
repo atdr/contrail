@@ -327,7 +327,7 @@ def test_a_ranking_tooltip_gives_the_entry_in_full(open_passport, page):
     }"""
     chart_style = page.locator(".chart-tooltip").evaluate(style)
     page.locator("#route-map .airport").last.hover()
-    expect(page.locator(".chart-tooltip")).to_contain_text("CO₂e connected")
+    expect(page.locator(".chart-tooltip")).to_contain_text("CO₂e")
     assert page.locator(".chart-tooltip").count() == 1
     assert page.locator(".chart-tooltip").evaluate(style) == chart_style
 
@@ -1122,7 +1122,7 @@ def test_a_map_airport_focuses_first_and_opens_its_flights_second(open_passport)
     expect(page.locator("#map-focus")).to_be_hidden()
     airport(page, "LHR").click()
     expect(page.locator("#map-focus")).to_be_visible()
-    expect(page.locator("#map-focus-label")).to_have_text("LHR · 1.8 t CO₂e · 2 routes")
+    expect(page.locator("#map-focus-label")).to_have_text("LHR · 905 kg CO₂e · 2 routes")
     expect(page.locator("#flight-panel")).not_to_be_visible()
     expect(airport(page, "LHR")).to_have_attribute("aria-current", "true")
 
@@ -1401,12 +1401,12 @@ def test_the_airport_key_labels_the_colours_the_dots_take(open_passport):
     part way to the dark end. Both now read one scale over the airports'
     own minimum and maximum."""
     page = open_passport()
-    # CDG connects 60 kg, the least; LHR 1.8 t, the most.
+    # CDG takes half of its 60 kg flight, the least; LHR half of all three, the most.
     mixes = dot_mixes(page)
     assert mixes["CDG"] == "0" and mixes["LHR"] == "100"
     assert 0 < int(mixes["JFK"]) < 100
-    expect(page.locator("#map-legend-low")).to_have_text("0.1 t")
-    expect(page.locator("#map-legend-high")).to_have_text("1.8 t")
+    expect(page.locator("#map-legend-low")).to_have_text("30 kg")
+    expect(page.locator("#map-legend-high")).to_have_text("905 kg")
 
 
 def test_an_airport_key_with_one_total_shows_one_colour(open_passport):
@@ -1415,7 +1415,7 @@ def test_an_airport_key_with_one_total_shows_one_colour(open_passport):
     )
     assert set(dot_mixes(page).values()) == {"100"}
     expect(page.locator("#map-legend-low")).to_be_hidden()
-    expect(page.locator("#map-legend-high")).to_have_text("60 kg")
+    expect(page.locator("#map-legend-high")).to_have_text("30 kg")
 
 
 def in_frame(page: Page) -> set[str]:
@@ -1888,3 +1888,176 @@ def test_a_departure_moves_the_flight_from_planned_to_completed(open_passport):
     assert text(after, "#flight-count") == "5"
     assert text(after, "#hero-value") == "2.7 t CO₂e"
     assert text(after, "#airport-count") == "5"  # SIN is now flown to
+
+
+# -- a flight's CO2e is split between its two ends -----------------------------
+
+
+def ranking_rows(page: Page, key: str) -> dict[str, str]:
+    """Each entry's name and its text in the See all list, which carries what
+    the tooltip does: the value and the details line."""
+    page.locator(f"[data-ranking={key}]").click()
+    shown = page.locator("#ranking-dialog-list > li")
+    return {
+        row.locator(".ranking-label").inner_text().strip(): " ".join(row.inner_text().split())
+        for row in shown.all()
+    }
+
+
+def shares(rows: dict[str, str]) -> dict[str, float]:
+    return {
+        name: float(re.search(r"Share of CO₂e ([\d.]+)%", line).group(1))
+        for name, line in rows.items()
+    }
+
+
+def one_flight(destination="JFK", **extra) -> list[dict]:
+    return [
+        row(
+            flight_date="2025-05-10",
+            origin="LHR",
+            destination=destination,
+            departure_time="2025-05-10T10:00:00+01:00",
+            arrival_time="2025-05-10T13:00:00-04:00",
+            **{"emissions_kg_actual": "1000", **extra},
+        )
+    ]
+
+
+def test_one_flights_shares_add_up_to_a_whole_across_airports_and_countries(open_passport):
+    """Each end used to be given the whole flight, so the shares added up to
+    200%. Each now gets half."""
+    page = open_passport(one_flight())
+
+    airports = ranking_rows(page, "airports")
+    assert shares(airports) == {"LHR": 50.0, "JFK": 50.0}
+    assert all("500 kg" in line and "Flight 1" in line for line in airports.values())
+    page.keyboard.press("Escape")
+
+    countries = ranking_rows(page, "countries")
+    assert {name.split(" ", 1)[1]: share for name, share in shares(countries).items()} == {
+        "United Kingdom": 50.0,
+        "United States": 50.0,
+    }
+
+
+def test_a_domestic_flight_gives_all_of_its_co2e_to_its_one_country(open_passport):
+    page = open_passport(one_flight("MAN"))
+
+    assert shares(ranking_rows(page, "airports")) == {"LHR": 50.0, "MAN": 50.0}
+    page.keyboard.press("Escape")
+
+    countries = ranking_rows(page, "countries")
+    assert shares(countries) == {"🇬🇧 United Kingdom": 100.0}
+    assert "1 t" in countries["🇬🇧 United Kingdom"]
+    assert "Flight 1" in countries["🇬🇧 United Kingdom"]
+
+
+def test_splitting_a_flight_leaves_per_km_and_per_hour_values_unchanged(open_passport):
+    """Distance and hours are halved along with kg, so each airport and each
+    country still averages what the flight itself did."""
+    page = open_passport(one_flight())
+    km = great_circle_km("LHR", "JFK")
+    hours = 8  # 10:00 +01:00 to 13:00 -04:00, 09:00 to 17:00 UTC
+
+    page.locator("#network-metric-tabs [data-value=distance]").click()
+    for canvas in ("airports", "countries"):
+        assert datasets(page, canvas)["Total"] == pytest.approx([1000 * 1000 / km] * 2)
+
+    page.locator("#network-metric-tabs [data-value=duration]").click()
+    for canvas in ("airports", "countries"):
+        assert datasets(page, canvas)["Total"] == pytest.approx([1000 / hours] * 2)
+
+
+def test_the_cabin_split_halves_with_the_flight(open_passport):
+    page = open_passport(one_flight(cabin_class_known="business"))
+    page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
+    assert datasets(page, "airports") == {"Business": [500, 500]}
+    assert datasets(page, "countries") == {"Business": [500, 500]}
+
+
+def test_the_maps_airport_dots_split_a_flight_between_its_ends(open_passport):
+    page = open_passport(one_flight())
+    for iata in ("LHR", "JFK"):
+        expect(airport(page, iata)).to_have_attribute(
+            "aria-label", re.compile(rf"^{iata}: 500 kg CO₂e,")
+        )
+    airport(page, "LHR").hover()
+    assert "CO₂e 500 kg" in tooltip_lines(page)
+    expect(page.locator(".chart-tooltip")).not_to_contain_text("connected")
+
+
+def test_an_end_with_no_country_gives_its_half_to_unknown(open_passport):
+    """The half stays with its end, so the shares still add up to the whole."""
+    page = open_passport(one_flight("XXX"))
+
+    assert shares(ranking_rows(page, "airports")) == {"LHR": 50.0, "XXX": 50.0}
+    page.keyboard.press("Escape")
+
+    countries = shares(ranking_rows(page, "countries"))
+    assert countries == {"🇬🇧 United Kingdom": 50.0, "🌐 Unknown": 50.0}
+    assert sum(countries.values()) == 100.0
+
+
+def test_the_unknown_entries_open_the_flight_that_gave_them_half(open_passport):
+    """Unknown is a label the rows do not carry, so opening it has to read a
+    missing end as Unknown, and never match a flight with both ends known."""
+    rows = [
+        *one_flight("XXX"),
+        *one_flight("JFK", flight_number="2"),
+        *one_flight("", flight_number="3"),
+    ]
+    page = open_passport(rows)
+
+    page.locator("[data-ranking=countries]").click()
+    page.locator("#ranking-dialog-list > li", has_text="Unknown").locator("button").click()
+    panel_says(page, "Unknown", "2 flights")
+    expect(page.locator("#flight-panel-rows")).not_to_contain_text("JFK")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    page.locator("[data-ranking=airports]").click()
+    page.locator("#ranking-dialog-list > li", has_text="Unknown").locator("button").click()
+    panel_says(page, "Unknown", "1 flight")
+
+
+def open_entry(page: Page, key: str, name: str) -> str:
+    """The ranking's figure for an entry, then open its flights from the same row."""
+    page.locator(f"[data-ranking={key}]").click()
+    entry = page.locator("#ranking-dialog-list > li", has_text=name)
+    figure = entry.locator(".ranking-value").inner_text().strip()
+    entry.locator("button").click()
+    return figure
+
+
+def test_a_panel_opened_from_an_airport_or_country_totals_that_entrys_share(open_passport):
+    """The panel's total is the figure of the entry it was opened from, half of each flight
+    per end, while each row still shows its flight whole."""
+    rows = [
+        *one_flight("JFK"),
+        *one_flight("MAN", flight_number="2", emissions_kg_actual="600"),
+        *one_flight("XXX", flight_number="3", emissions_kg_actual="200"),
+    ]
+    page = open_passport(rows)
+    total = page.locator("#flight-panel-total")
+
+    figure = open_entry(page, "airports", "LHR")
+    assert figure == "900 kg"  # half of 1,000, 600 and 200
+    expect(total).to_have_text("900 kg CO₂e")
+    expect(page.locator("#flight-panel-count")).to_have_text("3 flights")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    # The UK has LHR's three flights at one end each and MAN's both ends: 900 + 300 kg.
+    assert open_entry(page, "countries", "United Kingdom") == "1.2 t"
+    expect(total).to_have_text("1.2 t CO₂e")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    assert open_entry(page, "countries", "Unknown") == "100 kg"  # half of XXX's 200
+    expect(total).to_have_text("100 kg CO₂e")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    assert open_entry(page, "airports", "MAN") == "300 kg"
+    expect(total).to_have_text("300 kg CO₂e")
