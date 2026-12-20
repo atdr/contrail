@@ -66,12 +66,14 @@ def _grams_to_kg(grams) -> str:
 EMPTY_SOURCE_CANCEL_LIMIT = 2
 
 
-def _states_cancellation(source: str) -> bool:
-    """Whether this source's records say outright that a flight was not cancelled.
+def _states_flew(flight: FlightRecord) -> bool:
+    """Whether this record says outright that the flight was not cancelled.
 
-    See ``Importer``. Looked up by id so a record needs no flag of its own.
+    See ``Importer.states_not_cancelled``. Looked up by source id so a record
+    needs no flag of its own.
     """
-    return bool(getattr(IMPORTERS.get(source), "states_cancellation", False))
+    states = getattr(IMPORTERS.get(flight.source), "states_not_cancelled", None)
+    return not flight.cancelled and bool(states and states(flight))
 
 
 def collect(config: Config) -> tuple[list[FlightRecord], list[UnparsedEvent], set[str]]:
@@ -600,7 +602,7 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
     says_flew = {
         alias
         for key, flight in deduped.items()
-        if not flight.cancelled and _states_cancellation(flight.source)
+        if _states_flew(flight)
         for alias in (key, *flight.also_seen)
         if _source_of(alias) == flight.source
     } - calls_off
@@ -739,8 +741,15 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
             # own key. See ``resync.called_off``.
             if resync.called_off(row, calls_off):
                 plan.stated_cancellations.append(row)
-            elif resync.stated_flown(row, says_flew):
-                plan.stated_flown.append(row)
+
+    # Checked for every stored row rather than where a surviving record matched
+    # it: another source's record of the same flight may survive the collapse
+    # and be filed against that source's own row, leaving this one unvisited.
+    plan.stated_flown = [
+        row
+        for row in existing_rows
+        if not resync.is_open(row, now) and resync.stated_flown(row, says_flew)
+    ]
 
     _place_unparsed(plan, feed_unparsed, by_key, existing_rows)
 
@@ -1222,8 +1231,10 @@ def _describe(plan: Reconciliation) -> None:
             f"cancelled, but {row.get('source')} now says it was not.\n"
             "  A flight that has departed is never changed by a sync, so the row stays "
             "cancelled and the flight stays out of the total. To count it, clear `status` on "
-            "the row, and set `emissions_kg_actual` if it is blank: a departed flight cannot "
-            "be priced again. This repeats on every sync until you do.",
+            "the row, and if its cabin figures are blank, fill `emissions_kg_economy` (or the "
+            "cabin flown): a departed flight cannot be priced again, and "
+            "`emissions_kg_actual` is re-derived from them. This repeats on every sync "
+            "until you do.",
             file=sys.stderr,
         )
     for flight, label, source in plan.near_misses:

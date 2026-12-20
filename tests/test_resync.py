@@ -738,6 +738,7 @@ def departed_flighty(source_id="uuid-1", **extra):
 
 
 def flighty_record(source_id, flight_number="1432", day=date(2026, 8, 10), **extra):
+    extra.setdefault("raw", {"Canceled": "true" if extra.get("cancelled") else "false"})
     return other(
         source_id=source_id,
         flight_date=day,
@@ -1304,3 +1305,39 @@ def test_a_placeholder_is_not_priced_when_another_row_already_counts_the_flight(
 
     assert plan.upgrades == []
     assert plan.repriceable == []
+
+
+def test_a_flighty_row_is_flagged_though_its_record_collapses_into_a_tripit_one():
+    """TripIt's record of the same flight survives the collapse and matches
+    TripIt's own row, so the Flighty row must be checked on its own."""
+    stored = [
+        row(
+            flight_date="2026-08-10",
+            flight_number="1432",
+            carrier_code="BA",
+            origin="LHR",
+            destination="EDI",
+        ),
+        departed_flighty(status=STATUS_CANCELLED),
+    ]
+    feed = [
+        flight(
+            flight_date=date(2026, 8, 10),
+            carrier_code="BA",
+            flight_number="1432",
+            destination="EDI",
+        ),
+        flighty_record("uuid-1"),
+    ]
+    plan = reconcile(stored, feed, [], NOW)
+
+    assert [r["source_id"] for r in plan.stated_flown] == ["uuid-1"]
+
+
+def test_a_record_that_does_not_say_false_outright_never_flags_a_row():
+    """A blank ``Canceled`` cell reads as not cancelled, and states nothing."""
+    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    blank = flighty_record("uuid-1", raw={"Canceled": ""})
+    plan = reconcile(stored, [blank], [], NOW)
+
+    assert plan.stated_flown == []

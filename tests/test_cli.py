@@ -1675,7 +1675,7 @@ def test_a_departed_cancelled_flight_its_export_says_flew_warns_and_writes_nothi
         captured = capsys.readouterr()
         assert "WARNING: 2026-08-20 LHR->EDI" in captured.err
         assert "clear `status`" in captured.err
-        assert "emissions_kg_actual" in captured.err
+        assert "emissions_kg_economy" in captured.err
         assert "No new or changed flights found." in captured.out
         assert (env / "out.csv").read_bytes() == before
 

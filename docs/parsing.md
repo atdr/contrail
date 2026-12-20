@@ -258,7 +258,8 @@ A flight Flighty wrongly marked cancelled, then corrected with that edit, is
 exported with `Canceled=false`. A row already stored as cancelled and departed is
 never changed by a sync, so it stays out of the total; the sync warns about it
 on every run instead, and the fix is by hand: clear `status`, and set
-`emissions_kg_actual` if it is blank. See "A cancellation stated after
+the cabin figures if they are blank (`emissions_kg_economy`, or the cabin flown),
+as `emissions_kg_actual` is re-derived from them. See "A cancellation stated after
 departure" in [resync.md](resync.md).
 
 **Keep the older export.** It is the only file holding those fields: the CSV

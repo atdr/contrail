@@ -175,9 +175,11 @@ class FlightyCSVImporter:
 
     id = "flighty_csv"
     ordinal_key = ORDINAL_KEY_RE
-    # The ``Canceled`` column is always there, so ``false`` is a statement. See
-    # ``Importer``.
-    states_cancellation = True
+
+    @staticmethod
+    def states_not_cancelled(flight: FlightRecord) -> bool:
+        """Only an explicit ``false``: a blank ``Canceled`` cell states nothing."""
+        return str(flight.raw.get("Canceled", "")).strip().lower() == "false"
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()
