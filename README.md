@@ -141,14 +141,16 @@ are compared by total, per-kilometre and per-hour impact. Contributor rankings c
 three measures and can be broken down by cabin or reason. A flight's CO2e is split equally between
 its two airports and its two countries in the airport and country rankings and on the map's airport
 dots, so each set of shares adds up to the whole, and a domestic flight gives both halves to its one
-country. Each of those entries still counts the flight in full, and its per-kilometre and per-hour
-figures are unchanged. Opening an airport or a country lists its flights, each at its full figure,
-under a total that is the same half share the ranking shows. Every other ranking counts a flight
-once, in full. Operating airlines are named from the bundled airline table, or shown by their code
-alone where that code has belonged to more than one airline. The route map uses the Equal Earth
-projection, which keeps areas true, and fits itself to the routes of the chosen year. Line area is a
-route's CO2e and each airport is coloured by its share of the CO2e. Choosing an airport fits the map
-to its routes; choosing it again opens its flights.
+country. Each of those entries still counts the flight in full, and each flight's own per-kilometre
+and per-hour figures are unchanged, though an entry that mixes domestic flights, which count in
+full, with international ones, which count at half, can show a different average than before.
+Opening an airport or a country lists its flights, each at its full figure, under a total that is
+the same half share the ranking shows. Every other ranking counts a flight once, in full. Operating
+airlines are named from the bundled airline table, or shown by their code alone where that code has
+belonged to more than one airline. The route map uses the Equal Earth projection, which keeps areas
+true, and fits itself to the routes of the chosen year. Line area is a route's CO2e and each airport
+is coloured by its share of the CO2e. Choosing an airport fits the map to its routes; choosing it
+again opens its flights.
 
 Every bar, key entry, card, count and map route opens a panel listing
 the flights behind it, which can be sorted and searched, and each flight expands
