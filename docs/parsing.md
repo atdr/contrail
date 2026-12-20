@@ -185,8 +185,9 @@ numbered per file, an older export listing a morning and an evening flight and a
 newer one listing only the evening would give the evening the morning's key.
 The departure is the first one that parses, the same one the record carries. A
 departure that changed between two exports is two keys, reported as two flights
-of one source on one route; removing the older export is the remedy, since each
-export is the whole history.
+of one source on one route. Removing the older export is the remedy for that
+case, and only once the newest lists every flight in it with the same detail:
+after an edit, an older export can hold fields the newest has lost (below).
 
 The numbers are ordinal, as OpenFlights' are, and are recomputed on every read.
 A flight added later on the same date and route with an _earlier_ departure than
@@ -223,6 +224,39 @@ once, and the older copy can be deleted by hand.
 The UUID is also the join key: `also_seen_as` carries it onto whichever row ends
 up owning the flight, so a contrail row can be joined back to the seat, PNR and
 tail number that only the export holds. See the README.
+
+### An edited flight loses fields in the export
+
+"Edit any flight" does more than drop the UUID. The edited flight is exported
+with `PNR`, `Seat`, `Seat Type`, `Cabin Class` and `Flight Reason` blank, though
+the app still shows them, while every export taken before the edit still holds
+them under the old UUID. Read on its own, the newest export would price the
+flight as economy, up to about four times too low for long-haul business, and an
+older export that called the flight off would keep calling it off through the
+old UUID, overruling the edit that corrected it.
+
+So `flighty_csv.carry_over_edits` recognises that shape: a row without a UUID in
+one export, matched to a UUID that export no longer lists but an older one
+does, on date and route and then the departure, or the airline and flight
+number when either side has no time. Each of those five columns left blank is
+filled from the newest export before the edit that has a value. Everything
+else, the cancellation and the times above all, follows the edited row. The
+rows under the old UUID are not read on their own; the edited row carries the
+old UUID in `also_seen_as` instead, so a row stored under it keeps its key, a
+cancellation the edit states reaches that row, and the export join still finds
+the seat and PNR. While the newest export is missing any of those columns, the
+sync says so on every run, naming them.
+
+Only that shape. A field cleared on a flight that kept its UUID, or on one that
+never had one, was cleared on purpose and stays clear. Two rows that could be
+the edit, or two vanished UUIDs one row could replace, take nothing, as does a
+row with no date or one that would not parse. Nor does an edit matched only in
+an older export whose key a newer, unmatched row holds: that reading is not
+the one kept, so the old UUID stays readable as before.
+
+**Keep the older export.** It is the only file holding those fields: the CSV
+stores the cabin and the reason but not the seat or the PNR, and a log rebuilt
+without it prices the flight from the blank row.
 
 ## The test fixture's airport codes are real
 
