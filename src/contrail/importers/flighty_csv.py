@@ -175,6 +175,9 @@ class FlightyCSVImporter:
 
     id = "flighty_csv"
     ordinal_key = ORDINAL_KEY_RE
+    # The ``Canceled`` column is always there, so ``false`` is a statement. See
+    # ``Importer``.
+    states_cancellation = True
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()

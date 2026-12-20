@@ -27,6 +27,14 @@ class Importer(Protocol):
     # Leaving it out keeps the old rule: only a source that returned something
     # may cancel.
 
+    # Optional, read through ``cli._states_cancellation``: True on a source whose
+    # records say outright whether a flight was cancelled, so that a record
+    # without the cancellation really says it flew. Flighty's ``Canceled`` column
+    # is one. ``FlightRecord.cancelled`` defaults to False, which a TripIt or
+    # OpenFlights record carries without having said anything, so leaving this
+    # out (the default) keeps such a record from speaking for a departed row
+    # that is stored as cancelled (atdr/contrail#138).
+
     # Optional, read with ``getattr(importer, "ordinal_key", None)``: a compiled
     # pattern matching the ``source_id`` of a record keyed on its date and route
     # and numbered ``#2`` onwards for a repeat, with the unnumbered part in a

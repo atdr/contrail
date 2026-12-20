@@ -1647,6 +1647,58 @@ def test_a_departed_flight_its_export_calls_off_leaves_the_total(env, monkeypatc
     assert "called off by their own source" in capsys.readouterr().out
 
 
+def test_a_departed_cancelled_flight_its_export_says_flew_warns_and_writes_nothing(
+    env, monkeypatch, capsys
+):
+    """The row was cancelled while Flighty wrongly called the flight off; the
+    owner has since corrected it there. A sync says so and leaves the row alone
+    (atdr/contrail#138), in a dry run as in a real one, and the file is not
+    rewritten, however many times it runs."""
+    export = env / "flighty.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    line = "2026-08-20,BAW,1432,LHR,EDI,{},2026-08-20T07:00,2026-08-20T08:25,ECONOMY,uuid-1\n"
+
+    export.write_text(FLIGHTY_HEADER + "\n" + line.format("false"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    monkeypatch.setattr("contrail.cli._now", lambda: datetime(2026, 8, 25, tzinfo=UTC))
+    export.write_text(FLIGHTY_HEADER + "\n" + line.format("true"))
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    assert read_csv(env / "out.csv")[0]["status"] == "cancelled"
+
+    export.write_text(FLIGHTY_HEADER + "\n" + line.format("false"))
+    before = (env / "out.csv").read_bytes()
+    capsys.readouterr()
+
+    for args in (["--dry-run"], [], []):
+        assert run_sync(["sync", "--csv-path", "out.csv", *args]) == 0
+        captured = capsys.readouterr()
+        assert "WARNING: 2026-08-20 LHR->EDI" in captured.err
+        assert "clear `status`" in captured.err
+        assert "emissions_kg_actual" in captured.err
+        assert "No new or changed flights found." in captured.out
+        assert (env / "out.csv").read_bytes() == before
+
+    assert read_csv(env / "out.csv")[0]["status"] == "cancelled"
+
+
+def test_a_departed_cancelled_flight_its_export_still_calls_off_does_not_warn(
+    env, monkeypatch, capsys
+):
+    export = env / "flighty.csv"
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    line = "2026-08-20,BAW,1432,LHR,EDI,true,2026-08-20T07:00,2026-08-20T08:25,ECONOMY,uuid-1\n"
+
+    export.write_text(FLIGHTY_HEADER + "\n" + line)
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+    monkeypatch.setattr("contrail.cli._now", lambda: datetime(2026, 8, 25, tzinfo=UTC))
+    capsys.readouterr()
+    assert run_sync(["sync", "--csv-path", "out.csv"]) == 0
+
+    assert "WARNING" not in capsys.readouterr().err
+
+
 def test_a_source_that_vouched_cancels_its_rows_with_nothing_returned():
     """atdr/contrail#105: with a Flighty export alongside, TripIt's empty but
     valid calendar used to leave its one upcoming row counted."""

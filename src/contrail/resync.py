@@ -362,6 +362,20 @@ def called_off(row: dict, calls_off: set[str]) -> bool:
     return row_key(row) in calls_off and not is_cancelled(row)
 
 
+def stated_flown(row: dict, says_flew: set[str]) -> bool:
+    """Whether a departed cancelled row's own source now states it was flown.
+
+    The mirror of :func:`called_off`, except that it only reports. A sync never
+    un-cancels a departed row, because its ``status`` may be a hand edit and a
+    departed flight cannot be priced again, so a restore could not be trusted
+    to leave it with a figure. ``says_flew`` holds keys whose own record, from a
+    source that states cancellation either way, said the flight was not
+    cancelled. The warning changes nothing and repeats until the owner clears
+    ``status``; see ``docs/resync.md``.
+    """
+    return row_key(row) in says_flew and is_cancelled(row)
+
+
 def upgradable(row: dict) -> bool:
     """Whether a departed row may still be priced, because it never was.
 
