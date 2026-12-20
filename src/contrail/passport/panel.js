@@ -49,12 +49,14 @@ Passport.panel = (() => {
     airport: {
       eyebrow: "Airport",
       // A missing code is the Unknown entry the split rankings give its half.
+      ends: (f) => [f.origin || UNKNOWN, f.destination || UNKNOWN],
       match: (value) => (f) =>
         (f.origin || UNKNOWN) === value || (f.destination || UNKNOWN) === value,
     },
     country: {
       eyebrow: "Country",
       label: countryName,
+      ends: (f) => [f.start?.country || UNKNOWN, f.end?.country || UNKNOWN],
       match: (value) => (f) =>
         (f.start?.country || UNKNOWN) === value || (f.end?.country || UNKNOWN) === value,
     },
@@ -496,7 +498,12 @@ Passport.panel = (() => {
   function drawHead(filter, year) {
     const list = view.list;
     const priced = list.filter((flight) => flight.kg !== null);
-    const kg = priced.reduce((total, flight) => total + flight.kg, 0);
+    // An airport or a country takes half of each flight per end, as its ranking does, so
+    // the total matches the figure it was opened from. Each row still shows its flight whole.
+    const ends = filter.definition.ends;
+    const share = (flight) =>
+      ends ? ends(flight).filter((label) => label === filter.value).length / 2 : 1;
+    const kg = priced.reduce((total, flight) => total + flight.kg * share(flight), 0);
     $("flight-panel-kind").textContent =
       filter.definition.scope === "all" || year === null
         ? filter.eyebrow

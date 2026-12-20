@@ -1919,8 +1919,7 @@ def one_flight(destination="JFK", **extra) -> list[dict]:
             destination=destination,
             departure_time="2025-05-10T10:00:00+01:00",
             arrival_time="2025-05-10T13:00:00-04:00",
-            emissions_kg_actual="1000",
-            **extra,
+            **{"emissions_kg_actual": "1000", **extra},
         )
     ]
 
@@ -2020,3 +2019,45 @@ def test_the_unknown_entries_open_the_flight_that_gave_them_half(open_passport):
     page.locator("[data-ranking=airports]").click()
     page.locator("#ranking-dialog-list > li", has_text="Unknown").locator("button").click()
     panel_says(page, "Unknown", "1 flight")
+
+
+def open_entry(page: Page, key: str, name: str) -> str:
+    """The ranking's figure for an entry, then open its flights from the same row."""
+    page.locator(f"[data-ranking={key}]").click()
+    entry = page.locator("#ranking-dialog-list > li", has_text=name)
+    figure = entry.locator(".ranking-value").inner_text().strip()
+    entry.locator("button").click()
+    return figure
+
+
+def test_a_panel_opened_from_an_airport_or_country_totals_that_entrys_share(open_passport):
+    """The panel's total is the figure of the entry it was opened from, half of each flight
+    per end, while each row still shows its flight whole."""
+    rows = [
+        *one_flight("JFK"),
+        *one_flight("MAN", flight_number="2", emissions_kg_actual="600"),
+        *one_flight("XXX", flight_number="3", emissions_kg_actual="200"),
+    ]
+    page = open_passport(rows)
+    total = page.locator("#flight-panel-total")
+
+    figure = open_entry(page, "airports", "LHR")
+    assert figure == "900 kg"  # half of 1,000, 600 and 200
+    expect(total).to_have_text("900 kg CO₂e")
+    expect(page.locator("#flight-panel-count")).to_have_text("3 flights")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    # The UK has LHR's three flights at one end each and MAN's both ends: 900 + 300 kg.
+    assert open_entry(page, "countries", "United Kingdom") == "1.2 t"
+    expect(total).to_have_text("1.2 t CO₂e")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    assert open_entry(page, "countries", "Unknown") == "100 kg"  # half of XXX's 200
+    expect(total).to_have_text("100 kg CO₂e")
+    close_panel(page)
+    page.keyboard.press("Escape")
+
+    assert open_entry(page, "airports", "MAN") == "300 kg"
+    expect(total).to_have_text("300 kg CO₂e")
