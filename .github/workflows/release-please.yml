@@ -21,8 +21,6 @@ concurrency:
 jobs:
   release-please:
     name: maintain the release PR
-    # This one holds every release behind it, so a hang here is a release that
-    # silently never happens. Ten minutes against a job that takes seconds.
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
@@ -32,16 +30,13 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      # Maintains a rolling release PR from the conventional commits on main.
-      # Merging it bumps the version in pyproject.toml, updates CHANGELOG.md,
-      # tags the release, and publishes it.
+      # A config file rather than an inline release-type: the release PR also
+      # rewrites the version pins in README.md and the bug report template
+      # (extra-files), and a breaking change bumps only the minor before 1.0.
       #
-      # Note: this opens the release PR with the default GITHUB_TOKEN. Its
-      # pull_request runs (ci.yml, checks.yml, pull-request.yml) are created but held for
-      # "Approve and run" before they start, and branch protection requires
-      # them, so the release PR cannot merge until someone approves. A
-      # pull_request_target workflow would get no run at all and block the
-      # PR for good, which is why pull-request.yml does not use that trigger.
+      # The release PR is opened with the default GITHUB_TOKEN, so its
+      # pull_request runs are created but held for "Approve and run". Branch
+      # protection requires them, so approve them before merging.
       - uses: googleapis/release-please-action@v5
         id: release
         with:
@@ -58,8 +53,6 @@ jobs:
     name: build the distributions
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
-    # The failure that matters here is a `pip install build` that stalls rather
-    # than fails, and this job is the last thing between a tag and a release.
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
@@ -73,16 +66,13 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
-
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-
       - name: Build
         run: |
           pip install build
           python -m build
-
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -114,9 +104,7 @@ jobs:
         with:
           name: dist
           path: dist/
-
       - uses: pypa/gh-action-pypi-publish@release/v1
-
       # After the publish, so a failed one links nowhere. Read from the sdist,
       # <name>-<version>.tar.gz, which is what PyPI was sent: a version holds
       # no hyphen, so the last one splits the two.
