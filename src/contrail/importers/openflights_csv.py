@@ -68,6 +68,10 @@ IATA_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9]|[0-9][A-Z])(\d+[A-Z]?)$")
 
 DURATION_RE = re.compile(r"^(\d+):(\d{2})$")
 
+# What :meth:`OpenFlightsCSVImporter._source_ids` writes for a row with a date
+# and a route. See ``Importer.ordinal_key``.
+ORDINAL_KEY_RE = re.compile(r"^(?P<base>\d{4}-\d{2}-\d{2}:[^:#-]+-[^:#-]+)(?:#\d+)?$")
+
 
 def _text(row: dict, column: str) -> str:
     return (row.get(column) or "").strip()
@@ -122,6 +126,7 @@ class OpenFlightsCSVImporter:
     id = "openflights_csv"
     # Read by the CLI's one-day-off warning, to say which side to doubt.
     user_entered = True
+    ordinal_key = ORDINAL_KEY_RE
 
     def __init__(self, resolver: AirlineResolver | None = None):
         self.resolver = resolver if resolver is not None else AirlineResolver()

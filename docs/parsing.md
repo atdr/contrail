@@ -188,14 +188,28 @@ departure that changed between two exports is two keys, reported as two flights
 of one source on one route; removing the older export is the remedy, since each
 export is the whole history.
 
-The numbers are ordinal, as OpenFlights' are, and share their one limit: a
-flight added later on the same date and route with an _earlier_ departure than
-one already stored takes the earlier number, so the stored flight's key moves to
-`#2`. The next sync then finds the new flight under the stored flight's key and
-adds the stored flight again under the new one. It takes two flights on one
-route and day, at least one of them without a stable id, entered at different
-times. No stored ownership of a number is kept, in either importer; correcting
-it means deleting the duplicated row by hand.
+The numbers are ordinal, as OpenFlights' are, and are recomputed on every read.
+A flight added later on the same date and route with an _earlier_ departure than
+one already stored takes the earlier number, and the stored flight's moves to
+`#2`. Reconciliation puts it back: a record whose departure is exactly a stored
+row's, in one source, date and route, takes that row's key, and the new flight
+the first number nothing else holds. The stored row keeps its key, so the file
+is not rewritten for it, and a flight retimed later is found by its place in
+departure order rather than its number (see
+[resync.md](resync.md#one-flight-two-sources)).
+
+What remains is where the departures cannot decide, in either importer: a row
+with a bare date, which OpenFlights rows often are, a departure that two entries
+share, or a flight added or removed in the same sync as another on that route
+and day is retimed. There the numbering stands, and the next sync finds the new
+flight under the stored flight's key and adds the stored flight again under the
+new one. It takes two flights on one route and day, entered at different times.
+The last two are reported when they file a flight against a row departing at
+another time. A missing time is reported on the sync that adds a flight beside a
+stored row on its route and day, when either side states no time (`UNTIMED?` in
+a dry run): contrail cannot check whether the new flight is the stored one
+again, so it says so once, whether or not it is. Correcting it means deleting
+the duplicated row by hand.
 
 Rows stored under that older fallback (`row:<Date>-<Airline>-<Flight>-<From>-<To>`,
 written by earlier releases) are rewritten to the new key as the log is loaded
