@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.0](https://github.com/atdr/contrail/compare/v0.9.1...v0.10.0) (2026-12-20)
+
+
+### Features
+
+* **flighty:** keep cabin, reason, seat and PNR from older exports when the newest is blank ([#135](https://github.com/atdr/contrail/issues/135)) ([264f3f4](https://github.com/atdr/contrail/commit/264f3f4bb0947b059223b0861f77d635fb872bb5))
+
+
+### Bug Fixes
+
+* **cli:** keep a route flown twice in a day as two flights ([#124](https://github.com/atdr/contrail/issues/124)) ([c43beec](https://github.com/atdr/contrail/commit/c43beecf5206bcb0437c4b5e82096b1d5e86c2cf))
+* **flighty:** key a row without an ID on date and route ([#126](https://github.com/atdr/contrail/issues/126)) ([512a82e](https://github.com/atdr/contrail/commit/512a82e6df84ffd9853cab3bfce5973cc5035151))
+* match numbered date and route keys to stored flights by departure time ([#131](https://github.com/atdr/contrail/issues/131)) ([709c29b](https://github.com/atdr/contrail/commit/709c29becc0ea1c02312e4fbc3994d5c821b4873))
+* **passport:** split each flight's CO2e equally between its two ends ([#136](https://github.com/atdr/contrail/issues/136)) ([f38f402](https://github.com/atdr/contrail/commit/f38f4029670a0bee94612d51f84521ca70f4ef9c))
+* **resync:** apply a cancellation its source states after departure ([#123](https://github.com/atdr/contrail/issues/123)) ([59ff8a0](https://github.com/atdr/contrail/commit/59ff8a0bef9bd06ac01df21cff3e246eb924586d))
+* **resync:** warn when a departed cancelled row's own source says it flew ([#140](https://github.com/atdr/contrail/issues/140)) ([1d9ffcd](https://github.com/atdr/contrail/commit/1d9ffcd86e73b83d4ad3240198ccdf52f40f51a2))
+* **sync:** let a source vouch for an empty feed, within a cap ([#125](https://github.com/atdr/contrail/issues/125)) ([5cbe38b](https://github.com/atdr/contrail/commit/5cbe38ba4ab4984c3217474c98d00b46c9bf1b7d)), refs [#105](https://github.com/atdr/contrail/issues/105)
+
 ## [0.9.1](https://github.com/atdr/contrail/compare/v0.9.0...v0.9.1) (2026-11-29)
 
 
