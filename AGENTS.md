@@ -189,6 +189,12 @@ Two keys, and the difference matters:
   loaded from the CSV. Every row builder must set every column.
 - **TIM cannot be asked twice.** It won't price a departed flight, so anything not
   captured while it was upcoming is gone permanently.
+- **`contrail check` probes a real scheduled flight.** The constants in
+  `probe.py` name LH400 FRA-JFK; if the airline renumbers it, every check fails
+  with "no exact figure" until a release moves the probe. Move it to another
+  long standing daily flight, and keep the reasoning comment beside the
+  constants current. It must stay a command CI runs, never a test: the suite
+  makes no network calls.
 - **Never print `str()` of a `requests` exception.** It repeats the URL, and a
   TripIt feed URL is a read credential whose token is its path. A connection
   error splits host and path, so Actions secret masking misses it. Describe a

@@ -31,7 +31,10 @@ narrowed the same way: a 400 splits the batch until the one market at fault is
 found, and its flights are recorded as `no_data`. Either refusal is named on
 stderr (carrier and number, route, date) so the row can be fixed at its source.
 Only a 400 is narrowed. Any other error still fails the sync, because it says
-nothing about which entry is at fault.
+nothing about which entry is at fault. So does a 400 whose body gives the reason
+`API_KEY_INVALID`: Google answers a key that is not valid at all with a 400 rather
+than a 401 or 403, and narrowed as a refusal it would record every flight as
+`no_data` and report success.
 
 Before any of that, a code TIM cannot take is never sent. A flight whose
 airport is not a three letter IATA code (OpenFlights records an airport that has
@@ -55,6 +58,50 @@ followed, so the API key is never sent anywhere TIM did not ask to be called.
 When the attempts run out the sync fails as it always did, naming the last
 status. This matters more here than for most tools:
 the last sync before a departure is the last chance at an exact figure.
+
+## Checking the live API: `contrail check`
+
+The test suite mocks every request, and `sync --dry-run` never prices, so
+neither says whether a key still works or whether TIM still answers the way the
+provider expects. `contrail check` does, without touching anyone's data. It
+sends two made-up flights through the provider's own `compute()`, in one call,
+as a sync would:
+
+- **LH400 FRA-JFK, 30 days ahead**, which must come back with an exact figure
+  from `computeDetailedFlightEmissions`. A daily scheduled flight that has kept
+  its number for decades. TIM covers flights departing in the next 11 months,
+  but schedules are filed and revised a season at a time, so a month out sits
+  well inside what is filed and never close to departure.
+- **LHR-JFK, 30 days ago**, which must come back as a route average from
+  `computeTypicalFlightEmissions`. The date is what sends it there, as it does a
+  flight first seen after departure.
+
+The constants and the reasoning sit together in `src/contrail/probe.py`. It
+reports one line per probe, with the figure and the endpoint that answered, then
+a pass or fail line, and exits 0 only on a pass. The failures say where to look,
+and so does the exit status: 1 for the instance, 4 for the probe or contrail, so
+a workflow can fail on the first and only warn on the second.
+
+| What happened                                      | Points at                              | Exit |
+| -------------------------------------------------- | -------------------------------------- | ---- |
+| 401 or 403, or a 400 for an invalid key            | the instance: the key, or the API off  | 1    |
+| No answer at all, or another error status          | the instance's network, or TIM itself  | 1    |
+| No exact figure for LH400, route average fine      | the probe: the flight was renumbered   | 4    |
+| The detailed endpoint refused, the plain priced    | contrail: TIM's validation has changed | 4    |
+| No route average for LHR-JFK                       | contrail: the typical endpoint changed | 4    |
+| The right endpoint answered with no economy figure | contrail: TIM's answer changed shape   | 4    |
+
+A renumbered or withdrawn probe flight is the known way this goes stale, and
+the "Hasn't departed" note above is a reminder that TIM has to recognise the
+specific flight. When it happens, move the probe to another long standing
+daily flight in a release.
+
+What it does **not** cover: the 400 handling above. A probe TIM refuses is a
+failed probe, so the split and retry path in `_post_detailed` and
+`_post_typical`, and the drop to the plain endpoint, are still exercised only by
+mocked tests. Nor does it catch a failure that only some instance's own data
+would trigger; pricing a sample of real flights (shape B in atdr/contrail#21) is
+the idea for that, not built.
 
 ## Does timing a call help? Probably not, but it isn't settled
 

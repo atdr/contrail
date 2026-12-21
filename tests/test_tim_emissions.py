@@ -1,5 +1,6 @@
 """Tests for the TIM emissions provider. All HTTP is mocked; nothing hits the network."""
 
+import json
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -761,3 +762,59 @@ def test_lower_case_codes_are_still_asked_about():
             [flight(1, "aaa", "bbb")], now=BEFORE_DEPARTURE
         )
     assert results["tripit_ical:uid-1"].method == "exact"
+
+
+INVALID_KEY_BODY = {
+    "error": {
+        "code": 400,
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "INVALID_ARGUMENT",
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}
+        ],
+    }
+}
+
+
+def http_error_with_body(body):
+    """A 400 carrying a body, the way Google's own error responses do."""
+    response = requests.Response()
+    response.status_code = 400
+    response._content = body if isinstance(body, bytes) else json.dumps(body).encode()
+    return requests.HTTPError("400 Client Error", response=response)
+
+
+def test_an_invalid_key_fails_rather_than_pricing_every_flight_as_no_data():
+    """Google answers a key that is not valid with a 400, the status TIM uses to
+    refuse one entry. Narrowed as a refusal, every flight would come back
+    no_data and the sync would report success with nothing priced."""
+
+    def refuse_key(body):
+        raise http_error_with_body(INVALID_KEY_BODY)
+
+    post = mock_post({"exact": refuse_key, "plain": refuse_key, "typical": refuse_key})
+    with patch("contrail.net.post", post), pytest.raises(requests.HTTPError):
+        TIMEmissionsProvider("bad").compute([flight(1), flight(2)], now=BEFORE_DEPARTURE)
+
+    assert len(post.calls) == 1  # no split, no retry, no fallback
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        ["a", "list"],
+        {"error": "a string"},
+        {"error": {"details": ["not a dict", {"reason": "SOMETHING_ELSE"}]}},
+        {"error": {}},
+    ],
+)
+def test_a_400_that_does_not_name_the_key_is_still_a_refusal(body):
+    def refuse(request):
+        raise http_error_with_body(body)
+
+    post = mock_post({"exact": refuse, "plain": refuse, "typical": typical_for})
+    with patch("contrail.net.post", post):
+        results = TIMEmissionsProvider("key").compute([flight(1)], now=BEFORE_DEPARTURE)
+
+    assert results["tripit_ical:uid-1"].method == "typical_route_average"

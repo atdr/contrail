@@ -74,9 +74,36 @@ def _report(message: str) -> None:
     print(message, file=sys.stderr)
 
 
+def rejects_key(response) -> bool:
+    """Whether a response is Google refusing the API key, rather than the request.
+
+    Not only a 401 or 403: Google answers a key that is not valid at all with a
+    400, which TIM otherwise uses to refuse one entry in a batch. Read as a
+    refusal, a bad key would be narrowed down flight by flight, every flight
+    recorded as ``no_data``, and the sync would report success. The body's
+    ``ErrorInfo`` reason is what tells the two apart.
+    """
+    status = getattr(response, "status_code", None)
+    if status in (401, 403):
+        return True
+    if status != 400:
+        return False
+    try:
+        body = response.json()
+    except (AttributeError, ValueError):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    return any(
+        isinstance(detail, dict) and detail.get("reason") == "API_KEY_INVALID"
+        for detail in details or []
+    )
+
+
 def _is_refusal(exc: requests.HTTPError) -> bool:
     """A 400: TIM refusing what it was asked, rather than failing to answer."""
-    return exc.response is not None and exc.response.status_code == 400
+    response = exc.response
+    return response is not None and response.status_code == 400 and not rejects_key(response)
 
 
 def _format_model_version(version: dict | None) -> str:
@@ -175,6 +202,10 @@ class TIMEmissionsProvider:
             raise ValueError("TIMEmissionsProvider needs an API key (TIM_API_KEY).")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        # Every endpoint that has answered, in order. Only `contrail check`
+        # reads it: an exact figure looks the same whether the detailed endpoint
+        # or the plain fallback produced it, and the probe has to tell them apart.
+        self.answered: list[str] = []
 
     # -- public API ---------------------------------------------------------
 
@@ -254,7 +285,9 @@ class TIMEmissionsProvider:
             timeout=REQUEST_TIMEOUT,
         )
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        self.answered.append(endpoint)
+        return data
 
     def _post_detailed(self, requests_body: list[dict]) -> dict:
         """The detailed endpoint, narrowing in on whatever it refuses.
