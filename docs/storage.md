@@ -70,7 +70,9 @@ recognise any row, re-import every flight and re-price the lot.
 
 `normalize_rows`, `kg_value` and `total_kg` live in `storage/__init__.py`, not on
 the `Storage` protocol, so a future S3/GCS backend inherits the sort-and-derive
-invariants for free. The protocol itself is deliberately two methods.
+invariants for free. The protocol itself is deliberately two methods. No such
+backend exists yet, so a serverless run has nowhere durable to keep the log
+(atdr/contrail#9).
 
 The raw log (`storage/raw_log.py`) is kept off that protocol: `Storage` is about
 rows, and the CLI drives both. It has a registry of its own (`RAW_LOGS`) rather

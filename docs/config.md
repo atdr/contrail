@@ -53,8 +53,8 @@ Highest priority first:
 4. Built-in defaults
 
 Environment variables beat the file because that is what every deployment target
-injects. GitHub Actions secrets, a cron environment and Lambda variables all
-arrive that way, and none of them wants to write a file first.
+injects. GitHub Actions secrets and a cron environment both arrive that way,
+and neither wants to write a file first.
 
 | Variable               | Sets                                             |
 | ---------------------- | ------------------------------------------------ |

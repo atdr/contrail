@@ -206,7 +206,7 @@ Resolution order, highest priority first:
 4. Built-in defaults
 
 Environment variables come before the file because that's what every deployment target injects:
-GitHub Actions secrets, a cron environment, and Lambda environment variables all arrive that way.
+GitHub Actions secrets and a cron environment both arrive that way.
 
 Write out the example that ships with contrail, then edit it:
 
@@ -588,19 +588,20 @@ your secrets out of the crontab.
 Fly.io, Render, and similar cron jobs work exactly the same way: install the package, run it on a
 schedule.
 
-### AWS Lambda + EventBridge Scheduler — not built
+### Serverless (AWS Lambda, Google Cloud Functions) — does not work yet
 
-The shape: package contrail as a Lambda with a handler calling the same sync path the CLI uses,
-and point an EventBridge schedule at it. **The missing piece is storage.** Lambda is stateless,
-so `LocalCSVStorage` has nothing durable to write to — this needs an S3-backed implementation of
-the `Storage` protocol (`src/contrail/storage/base.py`, two methods: `load` and `save`). That
-class doesn't exist yet. The seam is there deliberately, but treat this as a project, not a
-supported deployment.
+Don't run contrail on a serverless function today. **The missing piece is durable storage.** The
+only `Storage` that exists is `LocalCSVStorage`, which writes to the local filesystem, and a
+Lambda's or Cloud Function's filesystem is not durable: each invocation starts from a blank or
+read-only disk, so the log is lost, and a flight TIM has already priced cannot be priced again once
+it departs. The supported ways to run are a machine with a persistent disk (the cron section above)
+and [atdr/contrail-gh](https://github.com/atdr/contrail-gh).
 
-### Google Cloud Functions + Cloud Scheduler — not built
-
-Same shape and the same missing piece, with GCS instead of S3. Worth mentioning because anyone
-using contrail already has a Google Cloud project for the TIM API key.
+The shape would be a handler that calls the same sync path the CLI uses, with an EventBridge or
+Cloud Scheduler trigger. What it needs first is an S3 or GCS backed implementation of the `Storage`
+protocol (`src/contrail/storage/base.py`, two methods: `load` and `save`). That class doesn't exist
+yet; the seam is there deliberately, and it is tracked in
+[atdr/contrail#9](https://github.com/atdr/contrail/issues/9).
 
 ## Development
 

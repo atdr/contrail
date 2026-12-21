@@ -5,8 +5,8 @@ Resolution order, highest priority first:
     CLI flags -> environment variables -> config.json/config.yaml -> defaults
 
 Environment variables come before the file because they're what every
-production target actually injects: GitHub Actions secrets, a cron environment,
-and Lambda environment variables all arrive that way.
+production target actually injects: GitHub Actions secrets and a cron environment
+both arrive that way.
 
 The file mirrors the packages under ``src/contrail``. A section that names a
 protocol seam carries a ``type:``, because a registry resolves it:
