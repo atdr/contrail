@@ -15,7 +15,9 @@ release meets someone's real data before it is committed to, so a change here th
 breaks a real feed or export surfaces there rather than in a scheduled run. It
 installs the tag `sync.yml` pins and runs `--dry-run`, so it never reaches the
 emissions API — which keeps it to a few seconds and means it says nothing about
-whether an instance's TIM key still works.
+whether an instance's TIM key still works. `contrail check` is the command for
+that: it prices two fixed synthetic flights and writes nothing, so a step running
+it with `TIM_API_KEY` is the template's side of it.
 
 ## Changes here that require a change there
 
