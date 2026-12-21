@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/atdr/contrail/compare/v0.10.0...v0.11.0) (2026-12-21)
+
+
+### Features
+
+* **cli:** add contrail check, a live probe of the emissions API ([#145](https://github.com/atdr/contrail/issues/145)) ([c238958](https://github.com/atdr/contrail/commit/c238958d017578a9a8121c7969dc94c84654c235))
+
+
+### Bug Fixes
+
+* **storage:** read and write the log as UTF-8 and accept a BOM ([#142](https://github.com/atdr/contrail/issues/142)) ([8ab4f69](https://github.com/atdr/contrail/commit/8ab4f69a28923a3a6f951a5ece14a12b5c9f60ab))
+
+
+### Documentation
+
+* say serverless runs need durable storage that does not exist yet ([#144](https://github.com/atdr/contrail/issues/144)) ([fc48da4](https://github.com/atdr/contrail/commit/fc48da4085c98247256ffdca7e961ca05a55c637))
+
 ## [0.10.0](https://github.com/atdr/contrail/compare/v0.9.1...v0.10.0) (2026-12-20)
 
 
