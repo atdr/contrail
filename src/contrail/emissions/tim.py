@@ -175,6 +175,10 @@ class TIMEmissionsProvider:
             raise ValueError("TIMEmissionsProvider needs an API key (TIM_API_KEY).")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        # Every endpoint that has answered, in order. Only `contrail check`
+        # reads it: an exact figure looks the same whether the detailed endpoint
+        # or the plain fallback produced it, and the probe has to tell them apart.
+        self.answered: list[str] = []
 
     # -- public API ---------------------------------------------------------
 
@@ -254,7 +258,9 @@ class TIMEmissionsProvider:
             timeout=REQUEST_TIMEOUT,
         )
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        self.answered.append(endpoint)
+        return data
 
     def _post_detailed(self, requests_body: list[dict]) -> dict:
         """The detailed endpoint, narrowing in on whatever it refuses.

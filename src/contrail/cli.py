@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import requests
 
-from contrail import __version__, resync
+from contrail import __version__, probe, resync
 from contrail.config import (
     DEFAULT_CSV_PATH,
     DEFAULT_PASSPORT_SITE,
@@ -1618,6 +1618,30 @@ def _write_passport(config: Config, skip_empty: bool = False) -> Path | None:
     return output
 
 
+def cmd_check(args) -> int:
+    """Ask the emissions API about two fixed synthetic flights, and write nothing.
+
+    Reads the key the way a sync does, and no feed, export or log at all.
+    """
+    config = load_config(config_path=args.config)
+    provider = get_provider(config.provider_name)(config.require_api_key())
+    try:
+        outcome = probe.run(provider, _now())
+    except requests.RequestException as exc:
+        print(probe.unreachable(exc), file=sys.stderr)
+        print("check failed")
+        return 1
+    for line in outcome.lines:
+        print(line)
+    for problem in outcome.problems:
+        print(problem, file=sys.stderr)
+    if outcome.passed:
+        print("check passed: TIM priced both probes as expected")
+        return 0
+    print("check failed")
+    return 1
+
+
 def cmd_init(args) -> int:
     """Write the shipped example config, so a pip install has one to edit."""
     name = "config.yaml" if args.yaml else "config.json"
@@ -1649,7 +1673,7 @@ def build_parser() -> argparse.ArgumentParser:
     # that line only appears beside a mistake, where naming a command that
     # does work is the useful answer.
     subparsers = parser.add_subparsers(
-        dest="command", required=True, metavar="{init,sync,importers,passport}"
+        dest="command", required=True, metavar="{init,sync,check,importers,passport}"
     )
 
     init = subparsers.add_parser("init", help="write a starter config file to edit")
@@ -1696,6 +1720,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sync.set_defaults(func=cmd_sync)
+
+    check = subparsers.add_parser(
+        "check", help="ask the emissions API about two fixed flights; writes nothing"
+    )
+    check.add_argument("--config", metavar="PATH", help="path to a config.json/config.yaml")
+    check.set_defaults(func=cmd_check)
 
     for name, listing in (
         ("importers", {"help": "list available and configured importers"}),

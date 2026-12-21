@@ -41,6 +41,7 @@ body:
         - sync
         - sync --dry-run
         - sync --passport
+        - check
         - importers
         - passport
     validations:
