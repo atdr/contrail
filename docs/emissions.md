@@ -75,15 +75,17 @@ as a sync would:
 
 The constants and the reasoning sit together in `src/contrail/probe.py`. It
 reports one line per probe, with the figure and the endpoint that answered, then
-a pass or fail line, and exits 0 only on a pass. The failures say where to look:
+a pass or fail line, and exits 0 only on a pass. The failures say where to look,
+and so does the exit status: 1 for the instance, 4 for the probe or contrail, so
+a workflow can fail on the first and only warn on the second.
 
-| What happened                                   | Points at                              |
-| ----------------------------------------------- | -------------------------------------- |
-| 401 or 403                                      | the instance: the key, or the API off  |
-| No answer at all, or another error status       | the instance's network, or TIM itself  |
-| No exact figure for LH400, route average fine   | the probe: the flight was renumbered   |
-| The detailed endpoint refused, the plain priced | contrail: TIM's validation has changed |
-| No route average for LHR-JFK                    | contrail: the typical endpoint changed |
+| What happened                                   | Points at                              | Exit |
+| ----------------------------------------------- | -------------------------------------- | ---- |
+| 401 or 403                                      | the instance: the key, or the API off  | 1    |
+| No answer at all, or another error status       | the instance's network, or TIM itself  | 1    |
+| No exact figure for LH400, route average fine   | the probe: the flight was renumbered   | 4    |
+| The detailed endpoint refused, the plain priced | contrail: TIM's validation has changed | 4    |
+| No route average for LHR-JFK                    | contrail: the typical endpoint changed | 4    |
 
 A renumbered or withdrawn probe flight is the known way this goes stale, and
 the "Hasn't departed" note above is a reminder that TIM has to recognise the

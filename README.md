@@ -86,7 +86,8 @@ both come back as expected: an upcoming one with an exact figure, a past one wit
 It reads `TIM_API_KEY` the way `sync` does, reads no feed or log and writes nothing, so it is safe
 to run anywhere, in CI included. Its failure message says whether the fault is your setup (a
 rejected key, no answer from the API) or the probe itself (the airline renumbered the probe
-flight); see [docs/emissions.md](docs/emissions.md).
+flight), and so does its exit status: 1 for your setup, 4 for contrail's side. See
+[docs/emissions.md](docs/emissions.md).
 
 ```text
 ok    exact    LH400 FRA-JFK 2027-01-20: 412.3 kg CO2e economy, model 3.0.0+20261101, from computeDetailedFlightEmissions
