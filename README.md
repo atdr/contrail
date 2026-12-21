@@ -592,9 +592,9 @@ schedule.
 
 Don't run contrail on a serverless function today. **The missing piece is durable storage.** The
 only `Storage` that exists is `LocalCSVStorage`, which writes to the local filesystem, and a
-Lambda's or Cloud Function's filesystem is not durable: each invocation starts from a blank or
-read-only disk, so the log is lost, and a flight TIM has already priced cannot be priced again once
-it departs. The supported ways to run are a machine with a persistent disk (the cron section above)
+Lambda's or Cloud Function's filesystem offers only writable temporary storage that may be
+discarded at any time (cold start, scale out, redeploy), so the log is not durable, and a flight TIM
+has already priced cannot be priced again once it departs. The supported ways to run are a machine with a persistent disk (the cron section above)
 and [atdr/contrail-gh](https://github.com/atdr/contrail-gh).
 
 The shape would be a handler that calls the same sync path the CLI uses, with an EventBridge or
