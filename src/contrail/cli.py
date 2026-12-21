@@ -1363,6 +1363,12 @@ def _dry_run_report(plan: Reconciliation, csv_path: str) -> int:
 # fail the run afterwards.
 EXIT_PASSPORT_FAILED = 3
 
+# `check` reached the API with a working key, and the answer was still wrong:
+# the probe flight has gone stale, or TIM has changed under the provider.
+# Distinct from 1, a rejected key or no answer at all, so a workflow can fail
+# on the instance's own problems and only warn about contrail's.
+EXIT_CHECK_NOT_YOUR_SETUP = 4
+
 
 def cmd_sync(args) -> int:
     config = load_config(config_path=args.config, csv_path=args.csv_path)
@@ -1639,7 +1645,7 @@ def cmd_check(args) -> int:
         print("check passed: TIM priced both probes as expected")
         return 0
     print("check failed")
-    return 1
+    return EXIT_CHECK_NOT_YOUR_SETUP
 
 
 def cmd_init(args) -> int:
@@ -1722,7 +1728,13 @@ def build_parser() -> argparse.ArgumentParser:
     sync.set_defaults(func=cmd_sync)
 
     check = subparsers.add_parser(
-        "check", help="ask the emissions API about two fixed flights; writes nothing"
+        "check",
+        help="ask the emissions API about two fixed flights; writes nothing",
+        description=(
+            "Exits 0 when both probes pass, 1 when the key is missing or rejected or the "
+            f"API cannot be reached, and {EXIT_CHECK_NOT_YOUR_SETUP} when the API answered "
+            "but not as expected, which is contrail's problem rather than yours."
+        ),
     )
     check.add_argument("--config", metavar="PATH", help="path to a config.json/config.yaml")
     check.set_defaults(func=cmd_check)

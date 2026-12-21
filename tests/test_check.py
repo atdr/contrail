@@ -7,7 +7,7 @@ import pytest
 import requests
 
 from contrail import probe
-from contrail.cli import main
+from contrail.cli import EXIT_CHECK_NOT_YOUR_SETUP, main
 
 FROZEN_NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 API_KEY = "test-key-do-not-print"
@@ -132,7 +132,7 @@ def test_check_fails_on_the_probe_when_tim_has_no_exact_figure(setup, monkeypatc
         **healthy(computeDetailedFlightEmissions=lambda body: (200, detailed([]))),
     )
 
-    assert main(["check"]) == 1
+    assert main(["check"]) == EXIT_CHECK_NOT_YOUR_SETUP
 
     out, err = capsys.readouterr()
     assert out.splitlines()[0].startswith(
@@ -157,7 +157,7 @@ def test_check_fails_when_the_detailed_endpoint_refuses_and_the_plain_one_prices
         ),
     )
 
-    assert main(["check"]) == 1
+    assert main(["check"]) == EXIT_CHECK_NOT_YOUR_SETUP
 
     out, err = capsys.readouterr()
     assert out.splitlines()[0].startswith("FAIL  exact")
@@ -172,7 +172,7 @@ def test_check_fails_when_tim_has_no_route_average(setup, monkeypatch, capsys):
         **healthy(computeTypicalFlightEmissions=lambda body: (200, typical([]))),
     )
 
-    assert main(["check"]) == 1
+    assert main(["check"]) == EXIT_CHECK_NOT_YOUR_SETUP
 
     out, err = capsys.readouterr()
     assert out.splitlines()[0].startswith("ok    exact")
