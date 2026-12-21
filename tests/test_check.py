@@ -296,3 +296,47 @@ def test_the_probe_flights_are_upcoming_and_past_relative_to_now():
     assert typical_flight.has_departed(FROZEN_NOW)
     assert (exact.flight_date - FROZEN_NOW.date()).days == probe.EXACT_DAYS_AHEAD
     assert (FROZEN_NOW.date() - typical_flight.flight_date).days == probe.TYPICAL_DAYS_AGO
+
+
+NO_ECONOMY = {"first": 900000, "business": 600000}
+
+
+def test_check_fails_when_the_exact_answer_has_no_economy_figure(setup, monkeypatch, capsys):
+    """The right endpoint answering is not enough: a figure that changed shape
+    is TIM changing under the provider, not a pass."""
+
+    def without_economy(body):
+        payload = detailed(body["flights"])
+        for entry in payload["flightsWithDetailedEmissions"]:
+            entry["flightEmissionsDetails"]["emissionsGramsPerPax"] = NO_ECONOMY
+        return 200, payload
+
+    fake_tim(monkeypatch, **healthy(computeDetailedFlightEmissions=without_economy))
+
+    assert main(["check"]) == EXIT_CHECK_NOT_YOUR_SETUP
+
+    out, err = capsys.readouterr()
+    assert out.splitlines()[0] == (
+        "FAIL  exact    LH400 FRA-JFK 2026-12-31: no figure, from computeDetailedFlightEmissions"
+    )
+    assert "no economy figure" in err
+    assert "points at contrail, not at your setup" in err
+
+
+def test_check_fails_when_the_route_average_has_no_economy_figure(setup, monkeypatch, capsys):
+    def without_economy(body):
+        payload = typical(body["markets"])
+        for entry in payload["typicalFlightEmissions"]:
+            entry["emissionsGramsPerPax"] = NO_ECONOMY
+        return 200, payload
+
+    fake_tim(monkeypatch, **healthy(computeTypicalFlightEmissions=without_economy))
+
+    assert main(["check"]) == EXIT_CHECK_NOT_YOUR_SETUP
+
+    out, err = capsys.readouterr()
+    assert out.splitlines()[1] == (
+        "FAIL  average  BA117 LHR-JFK 2026-11-01: no figure, from computeTypicalFlightEmissions"
+    )
+    assert "no economy figure" in err
+    assert "TIM had no route average" not in err

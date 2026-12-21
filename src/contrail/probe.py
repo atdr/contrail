@@ -129,6 +129,14 @@ def _line(passed: bool, kind: str, flight: FlightRecord, result: EmissionsResult
     return f"{mark:<4}  {kind:<7}  {_label(flight)}: {_figure(result)}, from {endpoint}"
 
 
+def _shape_changed(kind: str, endpoint: str) -> str:
+    return (
+        f"TIM answered the {kind} probe from {endpoint}, but with no economy figure. The "
+        "key works. This points at contrail, not at your setup: TIM's answer may have "
+        "changed shape. Please report it."
+    )
+
+
 def run(provider, now: datetime) -> Outcome:
     """Ask ``provider`` about both probes in one ``compute()``, as a sync would.
 
@@ -145,9 +153,11 @@ def run(provider, now: datetime) -> Outcome:
 
     got = results[exact.key]
     endpoint = _endpoint(got, answered)
-    passed = endpoint == DETAILED
+    passed = endpoint == DETAILED and got.grams_economy is not None
     lines.append(_line(passed, "exact", exact, got, endpoint))
-    if endpoint == PLAIN:
+    if endpoint == DETAILED and not passed:
+        problems.append(_shape_changed("exact", endpoint))
+    elif endpoint == PLAIN:
         problems.append(
             f"TIM's {DETAILED} endpoint refused the probe flight, and {PLAIN} priced it "
             "instead. The key works. This points at contrail, not at your setup: TIM may "
@@ -163,9 +173,11 @@ def run(provider, now: datetime) -> Outcome:
 
     got = results[typical.key]
     endpoint = _endpoint(got, answered)
-    passed = endpoint == TYPICAL
+    passed = endpoint == TYPICAL and got.grams_economy is not None
     lines.append(_line(passed, "average", typical, got, endpoint))
-    if not passed:
+    if endpoint == TYPICAL and not passed:
+        problems.append(_shape_changed("route average", endpoint))
+    elif not passed:
         problems.append(
             f"TIM had no route average for {typical.origin}-{typical.destination}. The key "
             "works, since TIM answered. This points at contrail, not at your setup: TIM's "
