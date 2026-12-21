@@ -20,7 +20,13 @@ MODEL_VERSION = {"major": 3, "minor": 0, "patch": 0, "dated": "20261101"}
 def response(url, status=200, payload=None):
     resp = requests.Response()
     resp.status_code = status
-    resp.reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden"}[status]
+    resp.reason = {
+        200: "OK",
+        400: "Bad Request",
+        401: "Unauthorized",
+        403: "Forbidden",
+        503: "Service Unavailable",
+    }[status]
     resp.url = url
     resp.request = requests.Request("POST", url).prepare()
     resp._content = json.dumps(payload or {}).encode()
@@ -199,6 +205,36 @@ def test_check_reports_a_rejected_key_as_the_instances_problem(setup, monkeypatc
     # describe(), never str(exc): no path, and never the key.
     assert "flights:" not in err
     assert API_KEY not in out + err
+
+
+def test_check_reports_googles_invalid_key_400_as_a_rejected_key(setup, monkeypatch, capsys):
+    """Google answers a key that is not valid with a 400, not a 401 or 403. The
+    probe must not read that as TIM having no figure for the probe flight."""
+    invalid = {
+        "error": {
+            "code": 400,
+            "message": "API key not valid. Please pass a valid API key.",
+            "details": [{"reason": "API_KEY_INVALID"}],
+        }
+    }
+    calls = fake_tim(monkeypatch, computeDetailedFlightEmissions=lambda body: (400, invalid))
+
+    assert main(["check"]) == 1
+
+    _, err = capsys.readouterr()
+    assert "TIM rejected the API key: HTTPError (400 Bad Request)" in err
+    assert "no exact figure" not in err
+    assert len(calls) == 1
+
+
+def test_check_reports_a_server_error_as_unreachable(setup, monkeypatch, capsys):
+    fake_tim(monkeypatch, computeDetailedFlightEmissions=lambda body: (503, {}))
+
+    assert main(["check"]) == 1
+
+    _, err = capsys.readouterr()
+    assert "Could not get an answer from TIM: HTTPError (503 Service Unavailable)" in err
+    assert "rejected" not in err
 
 
 def test_check_reports_a_connection_error_as_unreachable(setup, monkeypatch, capsys):

@@ -84,7 +84,7 @@ a workflow can fail on the first and only warn on the second.
 
 | What happened                                   | Points at                              | Exit |
 | ----------------------------------------------- | -------------------------------------- | ---- |
-| 401 or 403                                      | the instance: the key, or the API off  | 1    |
+| 401 or 403, or a 400 for an invalid key         | the instance: the key, or the API off  | 1    |
 | No answer at all, or another error status       | the instance's network, or TIM itself  | 1    |
 | No exact figure for LH400, route average fine   | the probe: the flight was renumbered   | 4    |
 | The detailed endpoint refused, the plain priced | contrail: TIM's validation has changed | 4    |

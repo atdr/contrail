@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 
 import requests
 
+from contrail.emissions.tim import rejects_key
 from contrail.models import EmissionsResult, FlightRecord
 from contrail.request_errors import describe
 
@@ -175,9 +176,7 @@ def run(provider, now: datetime) -> Outcome:
 
 def unreachable(exc: requests.RequestException) -> str:
     """Why no probe could be asked: always the instance's, or TIM's own, problem."""
-    response = getattr(exc, "response", None)
-    status = getattr(response, "status_code", None)
-    if status in (401, 403):
+    if rejects_key(getattr(exc, "response", None)):
         return (
             f"TIM rejected the API key: {describe(exc)}.\n"
             "This points at your setup, not the probe: check TIM_API_KEY, and that the "
