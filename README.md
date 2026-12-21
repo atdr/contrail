@@ -205,7 +205,7 @@ Resolution order, highest priority first:
 3. `config.json` or `config.yaml` in the current directory
 4. Built-in defaults
 
-Environment variables come before the file because that's what every deployment target injects:
+Environment variables come before the file because that's how a scheduled run gets its settings:
 GitHub Actions secrets and a cron environment both arrive that way.
 
 Write out the example that ships with contrail, then edit it:

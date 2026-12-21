@@ -52,9 +52,9 @@ Highest priority first:
 3. `config.json` / `config.yaml` / `config.yml`, first found, in that order
 4. Built-in defaults
 
-Environment variables beat the file because that is what every deployment target
-injects. GitHub Actions secrets and a cron environment both arrive that way,
-and neither wants to write a file first.
+Environment variables beat the file because that is how a scheduled run gets
+its settings. GitHub Actions secrets and a cron environment both arrive that
+way, and neither wants to write a file first.
 
 | Variable               | Sets                                             |
 | ---------------------- | ------------------------------------------------ |
