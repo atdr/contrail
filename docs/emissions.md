@@ -31,7 +31,10 @@ narrowed the same way: a 400 splits the batch until the one market at fault is
 found, and its flights are recorded as `no_data`. Either refusal is named on
 stderr (carrier and number, route, date) so the row can be fixed at its source.
 Only a 400 is narrowed. Any other error still fails the sync, because it says
-nothing about which entry is at fault.
+nothing about which entry is at fault. So does a 400 whose body gives the reason
+`API_KEY_INVALID`: Google answers a key that is not valid at all with a 400 rather
+than a 401 or 403, and narrowed as a refusal it would record every flight as
+`no_data` and report success.
 
 Before any of that, a code TIM cannot take is never sent. A flight whose
 airport is not a three letter IATA code (OpenFlights records an airport that has
