@@ -23,7 +23,7 @@ jobs:
   # The Codecov upload there is continue-on-error, so an outage cannot fail
   # the build, and codecov.yml keeps its statuses able to fail.
   python:
-    uses: atdr/github-boilerplate/.github/workflows/python-ci.yml@v1.4.0
+    uses: atdr/github-boilerplate/.github/workflows/python-ci.yml@v1.6.0
     with:
       # Every version requires-python in pyproject.toml admits.
       python-versions: '["3.11", "3.12", "3.13", "3.14"]'
@@ -45,10 +45,10 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
@@ -66,10 +66,10 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev,browser]"
@@ -79,7 +79,7 @@ jobs:
         run: pytest tests_browser -q --browser chromium --tracing retain-on-failure --output test-results
       # A trace holds the console, network and DOM at every step, which is
       # what makes a failure here investigable without reproducing it.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-traces
@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Keep `version` in step with the biome-ci hook's `rev` in
@@ -120,7 +120,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
+            # Anything else fails, such as the `abandoned` of a job that never got a runner.
             case "$result" in
-              failure|cancelled) echo "::error::a required job finished as $result"; exit 1 ;;
+              success|skipped) ;;
+              *) echo "::error::a required job finished as $result"; exit 1 ;;
             esac
           done
