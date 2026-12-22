@@ -109,9 +109,9 @@ Two keys, and the difference matters:
 
 - **Branch protection requires the gates, not the jobs.** Each of `ci.yml`,
   `checks.yml` and `pull-request.yml` ends in a gate job (`ci gate`,
-  `checks gate`, `pull-request gate`) that fails if any job before it failed
-  or was cancelled, and the ruleset requires only those three. Adding a job
-  means adding it to its gate's `needs`, never to the ruleset. `checks.yml`
+  `checks gate`, `pull-request gate`) that fails unless every job before it
+  succeeded or was skipped, and the ruleset requires only those three. Adding a
+  job means adding it to its gate's `needs`, never to the ruleset. `checks.yml`
   (markdownlint, mdformat and the conventions check) and `pull-request.yml`
   (conventional commit types for commits and the PR title) come from
   [atdr/github-boilerplate](https://github.com/atdr/github-boilerplate),
