@@ -1065,6 +1065,101 @@ def test_a_quality_count_opens_its_bucket(open_passport):
     panel_says(page, "Cabin assumed economy", "3 flights")
 
 
+def versioned(day: str, destination: str, version: str, **extra) -> dict:
+    """A priced flight from LHR whose figure came from one model version."""
+    return row(
+        flight_date=day,
+        origin="LHR",
+        destination=destination,
+        **{"emissions_kg_actual": "100", "model_version": version, **extra},
+    )
+
+
+def mixed_versions() -> list[dict]:
+    """2025 holds one kind of figure, 2026 both, and rows that are neither."""
+    return [
+        versioned("2025-05-10", "JFK", "3.0.0+20250501"),
+        versioned("2026-01-10", "CDG", "3.0.2+20260101"),
+        versioned("2026-02-10", "AMS", "4.0.0+20260201"),
+        versioned("2026-03-10", "SIN", "4.0.0+20260201", emissions_source="typical_route_average"),
+        versioned("2026-03-20", "FRA", "10.1.0"),
+        # An EASA label counts greenhouse gases only, whatever version of the
+        # model was serving when it was fetched.
+        versioned("2026-04-10", "MAD", "4.0.0+20260201", emissions_data_source="EASA"),
+        # Neither kind: no version, one that does not read, and no figure.
+        versioned("2026-05-10", "DUB", ""),
+        versioned("2026-05-20", "OSL", "unknown"),
+        versioned("2026-06-10", "ARN", "4.0.0+20260201", emissions_kg_actual=""),
+        # Not flown yet, so in no completed total.
+        versioned("2026-09-10", "HEL", "4.0.0+20260201"),
+    ]
+
+
+def panel_routes(page: Page) -> set[str]:
+    # textContent, not innerText: that is blank until the browser has drawn a
+    # row, which content-visibility puts off.
+    return set(page.locator("#flight-panel-rows .cell-route").all_text_contents())
+
+
+@pytest.mark.both_formats
+def test_totals_that_mix_kinds_of_figure_say_so_and_open_each(open_passport):
+    page = open_passport(mixed_versions())
+    assert text(page, "#pollutants-notice") == (
+        "These totals mix two kinds of figure: 3 flights with short-lived pollutants included "
+        "(Travel Impact Model 4.0 and later) and 3 flights with greenhouse gases only "
+        "(earlier versions and EASA labels)."
+    )
+    page.locator("#pollutants-included").click()
+    panel_says(page, "Short-lived pollutants included", "3 flights")
+    assert panel_routes(page) == {"LHR → AMS", "LHR → SIN", "LHR → FRA"}
+    close_panel(page)
+    expect(page.locator("#pollutants-included")).to_be_focused()
+
+    page.locator("#pollutants-excluded").click()
+    panel_says(page, "Greenhouse gases only", "3 flights")
+    assert panel_routes(page) == {"LHR → JFK", "LHR → CDG", "LHR → MAD"}
+    page.locator("#flight-panel").get_by_role("button", name="LHR → MAD").click()
+    expect(page.locator(".flight-detail")).to_contain_text("EASA Flight Emissions Label")
+    assert "panel=quality%3Apollutants%3Aexcluded" in page.evaluate("location.href")
+
+    page.reload(wait_until="networkidle")
+    panel_says(page, "Greenhouse gases only", "3 flights")
+
+
+def test_the_mixed_figures_notice_follows_the_chosen_year(open_passport):
+    page = open_passport(mixed_versions())
+    notice = page.locator("#pollutants-notice")
+    page.get_by_role("button", name="2025", exact=True).click()
+    expect(notice).to_be_hidden()
+    page.get_by_role("button", name="2026", exact=True).click()
+    expect(notice).to_be_visible()
+    expect(page.locator("#pollutants-excluded")).to_have_text("2 flights")
+    page.locator("#pollutants-excluded").click()
+    panel_says(page, "Greenhouse gases only", "2 flights")
+
+
+@pytest.mark.parametrize(
+    ("figures", "shown"),
+    [
+        ([("3.0.0", ""), ("3.0.2", "TIM"), ("", "")], False),
+        ([("4.0.0", "TIM"), ("4.1.0", ""), ("", "")], False),
+        ([("3.0.0", "TIM"), ("4.0.0", "EASA")], False),
+        ([("4.0.0", "TIM"), ("4.0.0", "EASA")], True),
+    ],
+    ids=["before 4.0", "from 4.0", "before 4.0 and EASA", "from 4.0 and EASA"],
+)
+def test_one_kind_of_figure_needs_no_notice(open_passport, figures, shown):
+    page = open_passport(
+        [
+            versioned(f"2026-01-{day:02}", "CDG", version, emissions_data_source=source)
+            for day, (version, source) in enumerate(figures, start=1)
+        ]
+    )
+    expect(page.locator("#pollutants-notice")).to_be_visible(visible=shown)
+    if shown:
+        expect(page.locator("#pollutants-included")).to_have_text("1 flight")
+
+
 def test_the_hero_stats_open_completed_and_upcoming_flights(open_passport):
     page = open_passport()
     page.locator("#flight-count").click()

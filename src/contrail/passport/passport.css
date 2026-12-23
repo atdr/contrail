@@ -914,6 +914,18 @@ h3 {
   margin: -8px 0 14px;
 }
 
+.quality-notice {
+  margin-bottom: 14px;
+}
+.count-link {
+  padding: 0;
+  border: 0;
+  color: var(--teal);
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .quality-layout {
   display: grid;
   grid-template-columns: minmax(190px, 0.34fr) minmax(0, 1.66fr);

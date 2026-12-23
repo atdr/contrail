@@ -187,6 +187,7 @@ def _flight(row: dict, now: datetime) -> dict | None:
         cabinKg=_cabin_kg(row),
         contrailsImpact=(row.get("contrails_impact") or "").strip().lower() or None,
         modelVersion=(row.get("model_version") or "").strip() or None,
+        easaLabel=(row.get("emissions_data_source") or "").strip().upper() == "EASA" or None,
     )
 
 

@@ -205,6 +205,16 @@ Passport.aggregate = (() => {
   const isExact = (flight) => flight.emissionsSource === "exact";
   const isTypical = (flight) => flight.emissionsSource === "typical_route_average";
 
+  // What a figure's CO2e counts. The Travel Impact Model includes short-lived
+  // pollutants from 4.0 on. An EASA label counts greenhouse gases only, and
+  // the version on its row is that of the response that carried it, not of
+  // the figure. No figure, or no version that reads, is neither kind.
+  const majorVersion = (flight) => Number(/^(\d+)\./.exec(flight.modelVersion || "")?.[1] ?? NaN);
+  const countsPollutants = (flight) =>
+    flight.kg !== null && !flight.easaLabel && majorVersion(flight) >= 4;
+  const countsGasesOnly = (flight) =>
+    flight.kg !== null && (Boolean(flight.easaLabel) || majorVersion(flight) < 4);
+
   // The partitions Estimate quality counts completed flights into, keyed as
   // the flight panel names them. One table, so a count and the list it opens
   // can never disagree.
@@ -223,6 +233,8 @@ Passport.aggregate = (() => {
     "cabin:assumed": { label: "Cabin assumed economy", test: (f) => !f.cabinKnown },
     "reason:known": { label: "Reason known", test: hasReason },
     "reason:missing": { label: "Reason missing", test: (f) => !hasReason(f) },
+    "pollutants:included": { label: "Short-lived pollutants included", test: countsPollutants },
+    "pollutants:excluded": { label: "Greenhouse gases only", test: countsGasesOnly },
   };
 
   // Give each flight an `id`: what a flight panel filter, and so a link to

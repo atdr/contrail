@@ -183,6 +183,14 @@ are shown as Economy in charts. The estimate quality section discloses those
 assumptions and partitions the completed flights by emissions source, distance,
 duration, cabin and reason availability.
 
+From version 4.0, released on 9 December 2026, the Travel Impact Model's CO2e also counts
+short-lived pollutants (nitrogen oxides, sulphur oxides, water vapour and soot). Earlier versions,
+and EASA labels, count greenhouse gases only. Years priced on either side of the change are
+therefore not like for like: the later one can look worse for the same flying. Nothing is converted.
+Where the completed flights in view include both kinds of figure, the estimate quality section says
+so, and each count opens its flights. See
+[docs/emissions.md](docs/emissions.md#what-the-co2e-figure-counts-changed-in-tim-40).
+
 ## How emissions are computed
 
 contrail uses a hybrid approach, because of how the TIM API behaves:
@@ -281,7 +289,7 @@ removed at 1.0. [docs/config.md](docs/config.md) is the full reference.
 | `aircraft_type`                                                      | The airframe, as the source names it. TIM never names one                                                  |
 | `flight_reason`                                                      | `business` or `leisure`, if the source says                                                                |
 | `emissions_source`                                                   | `exact`, `typical_route_average`, `unparsed`, or `no_data`                                                 |
-| `model_version`                                                      | Full TIM version, e.g. `3.0.0+20260814`. The `+dated` part identifies the dataset that produced the figure |
+| `model_version`                                                      | Full TIM version, e.g. `3.0.0+20260814`. `+dated` is the dataset. From 4.0 includes short-lived pollutants |
 | `emissions_data_source`                                              | `TIM` or `EASA`                                                                                            |
 | `contrails_impact`                                                   | TIM's contrails warming bucket: `negligible`, `moderate` or `severe`                                       |
 | `distance_km`                                                        | Distance TIM used for its calculation; distinct from Passport's estimated great-circle route distance      |

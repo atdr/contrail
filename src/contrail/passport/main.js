@@ -393,10 +393,17 @@
     );
     $("quality-total").textContent = formatNumber(done.length);
     // Each count is a button opening its bucket, from the same table.
-    document.querySelectorAll("[data-open-panel^='quality:']").forEach((button) => {
+    document.querySelectorAll(".quality-part").forEach((button) => {
       const value = count(button.dataset.openPanel.slice("quality:".length));
       button.querySelector("strong").textContent = `${value} · ${pct(value, done.length)}%`;
     });
+    // Totals that add up two kinds of figure say so; one kind needs no note.
+    const kinds = ["included", "excluded"].map((kind) => [kind, count(`pollutants:${kind}`)]);
+    kinds.forEach(([kind, value]) => {
+      $(`pollutants-${kind}`).textContent =
+        `${formatNumber(value)} flight${value === 1 ? "" : "s"}`;
+    });
+    $("pollutants-notice").hidden = kinds.some(([, value]) => value === 0);
     $("airport-count").textContent = String(airports.size);
     $("country-count").textContent = String(countries.size);
     const assumed = count("cabin:assumed");

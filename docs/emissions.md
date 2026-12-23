@@ -103,6 +103,48 @@ mocked tests. Nor does it catch a failure that only some instance's own data
 would trigger; pricing a sample of real flights (shape B in atdr/contrail#21) is
 the idea for that, not built.
 
+## What the CO2e figure counts changed in TIM 4.0
+
+contrail stores TIM's headline per-passenger figure. Up to version 3 that counts
+greenhouse gases only. From [4.0](https://github.com/google/travel-impact-model#changelog),
+released on 9 December 2026, it also counts short-lived pollutants: nitrogen
+oxides, sulphur oxides, water vapour and soot, converted to CO2e over 100 years.
+Contrail warming is still not in it.
+
+| Figure                                             | Counts                                      |
+| -------------------------------------------------- | ------------------------------------------- |
+| TIM before 4.0, exact or route average             | Greenhouse gases                            |
+| TIM 4.0 and later, exact or route average          | Greenhouse gases and short-lived pollutants |
+| EASA label, whatever `model_version` its row holds | Greenhouse gases                            |
+| No `model_version`, and not an EASA label          | Not known                                   |
+
+- **Route averages changed too.** The
+  [reference](https://developers.google.com/travel/impact-model/docs/reference/rest/v1/flights/computeTypicalFlightEmissions)
+  says of `computeTypicalFlightEmissions` that "tank-to-wake also includes SLCP
+  emissions", SLCP being short-lived climate pollutants.
+- **EASA labels did not.** A label replaces TIM's own estimate, and the
+  [regulation behind it](https://eur-lex.europa.eu/eli/reg_impl/2024/3170/oj)
+  counts carbon dioxide, methane and nitrous oxide, and says it does not cover
+  nitrogen oxides or particulates. The `model_version` on such a row is the one
+  the whole response carried, so `emissions_data_source` decides first.
+
+**Comparing years.** A year priced under 4.0 can look worse than an earlier one
+for the same flying, and a year that spans the change is part one and part the
+other. In Google's worked example the pollutants add 23,417 kg to the 190,120 kg
+from burning the fuel, about 12%, or about 10% once producing the fuel is
+counted. The share differs by flight. 4.0 also changed the load factors and the
+fuel burn correction, so the pollutants are not the only reason a figure moves.
+It can adjust for sustainable fuel mandates as well, though Google lists none as
+applied yet.
+
+contrail converts nothing. The older responses do not contain the pollutants, so
+raising old rows would be inventing data. From 4.0 on, the raw log keeps the
+pollutants separately, in `slcpEmissionsBreakdown`, for a flight the detailed
+endpoint priced; a route average comes with no breakdown. Passport's estimate
+quality section says when the completed flights in view mix both kinds, with a
+count of each that opens its flights. A priced flight of unknown kind is in
+neither count.
+
 ## Does timing a call help? Probably not, but it isn't settled
 
 Responses carry a dataset stamp in `model_version` — the `+dated` suffix of
