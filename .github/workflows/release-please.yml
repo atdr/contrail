@@ -59,6 +59,8 @@ jobs:
       # A job-level block sets every unlisted scope to none, and checkout
       # needs this one.
       contents: read
+    # Every action by SHA, though the token is read only: this job makes what
+    # the publish job sends (atdr/github-boilerplate STANDARDS.md, Dependabot).
     steps:
       # The tag, not the branch tip: another push to main can land between
       # the release and this job, and the package must be the tagged code.
@@ -66,13 +68,16 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # No cache: a release build starts from nothing that an earlier run
+      # could have left behind.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
+          enable-cache: false
+      # The sdist, then a wheel built from it, into dist/, each in an isolated
+      # environment with only the build backend in it.
       - name: Build
-        run: |
-          pip install build
-          python -m build
+        run: uv build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
