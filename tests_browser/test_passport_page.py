@@ -2092,6 +2092,61 @@ def test_the_latest_year_tile_skips_a_year_of_bookings_only(open_passport):
     assert text(page, "#trend-note-copy") == "Plus 400 kg CO₂e from upcoming flights."
 
 
+def test_a_year_of_bookings_says_so_and_its_charts_come_back(open_passport):
+    """A year with nothing flown showed a 0 kg headline, an invented axis and
+    headings over blank space (#159). Its sections say why they are empty, and
+    a year with flights gets its charts back, at the size and in the colours
+    the page has by then."""
+    booked = NOW.year + 1
+    rows = [
+        *fixture_rows(),
+        row(
+            flight_date=f"{booked}-02-01",
+            origin="LHR",
+            destination="SIN",
+            emissions_kg_actual="400",
+        ),
+    ]
+    page = open_passport(rows)
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page.locator("#pattern-tabs [data-value=weekday]").click()
+    page.get_by_role("button", name="2026", exact=True).click()
+    wide = page.locator("#pattern-chart").bounding_box()["width"]
+
+    page.get_by_role("button", name=str(booked), exact=True).click()
+    assert text(page, "#hero-value") == "No completed flights"
+    assert text(page, "#hero-context") == "1 upcoming flight, estimated at 400 kg CO₂e"
+    for section in ["patterns", "extremes", "drivers", "quality"]:
+        empty = page.locator(f"section[aria-labelledby={section}-heading] > .empty")
+        expect(empty).to_have_text(f"No completed flights in {booked}")
+    for hidden in ["#pattern-chart", "#pattern-tabs", "#airports", "#cabins-chart", "#routes"]:
+        expect(page.locator(hidden)).to_be_hidden()
+    expect(page.locator("#trend-chart")).to_be_visible()  # other years fill it
+
+    page.set_viewport_size(VIEWPORTS["mobile"])
+    page.emulate_media(color_scheme="dark")
+    page.get_by_role("button", name="2026", exact=True).click()
+    for shown in ["#pattern-chart", "#pattern-tabs", "#airports", "#cabins-chart", "#routes"]:
+        expect(page.locator(shown)).to_be_visible()
+    expect(page.locator("section > .empty:not(:empty)")).to_have_count(0)
+    pressed(page, "#pattern-tabs [data-value=weekday]")
+    assert total(page, "pattern-chart") == 310
+    page.wait_for_function(
+        "() => Chart.getChart('pattern-chart').options.scales.x.ticks.color"
+        " === 'rgb(165, 178, 170)'"
+    )
+    page.wait_for_function(
+        """wide => {
+          const chart = Chart.getChart("pattern-chart");
+          const frame = chart.canvas.parentElement.clientWidth;
+          return chart.width > 0 && chart.width < wide && chart.width <= frame;
+        }""",
+        arg=wide,
+    )
+    assert sideways_scroll(page) == 0
+
+
 def test_a_departure_moves_the_flight_from_planned_to_completed(open_passport):
     """#72: a sync either side of a departure rewrites the file. The page
     rendered after it must show the flight as flown, not only differ."""
