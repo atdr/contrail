@@ -34,7 +34,8 @@ The distribution is `contrails` — the `contrail` name was already taken on PyP
 unrelated project — but the import name and the CLI command are still `contrail`.
 
 Pin an exact version rather than a floor or `main`, so a change here can never surprise a
-running instance. Python 3.11 or newer.
+running instance. [docs/stability.md](docs/stability.md) says what a new version may change, and
+what stays the same for all of 1.x. Python 3.11 or newer.
 
 For local development:
 
@@ -215,8 +216,9 @@ a codeshare or a flight several weeks out may not.
 Resolution order, highest priority first:
 
 1. CLI flags (`--csv-path`, `--output`, `--format`, `--config`)
-2. Environment variables (`TRIPIT_ICAL_URL`, `FLIGHTY_CSV_PATH`, `TIM_API_KEY`, `CSV_PATH`,
-   `RAW_LOG`, `RAW_PATH`, `EMISSIONS_PROVIDER`, `PASSPORT_OUTPUT`, `PASSPORT_FORMAT`)
+2. Environment variables (`TRIPIT_ICAL_URL`, `FLIGHTY_CSV_PATH`, `OPENFLIGHTS_CSV_PATH`,
+   `TIM_API_KEY`, `CSV_PATH`, `RAW_LOG`, `RAW_PATH`, `EMISSIONS_PROVIDER`, `PASSPORT_OUTPUT`,
+   `PASSPORT_FORMAT`)
 3. `config.json` or `config.yaml` in the current directory
 4. Built-in defaults
 

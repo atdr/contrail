@@ -19,6 +19,9 @@ whether an instance's TIM key still works. `contrail check` is the command for
 that: it prices two fixed synthetic flights and writes nothing, so a step running
 it with `TIM_API_KEY` is the template's side of it.
 
+Whether a change here breaks people's logs, settings or scripts, and so needs a
+new major version, is a separate question: see [stability.md](stability.md).
+
 ## Changes here that require a change there
 
 | Change in contrail                                               | What contrail-gh needs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

@@ -160,6 +160,8 @@ Two keys, and the difference matters:
   cancellation, matching one flight across two sources
 - [docs/storage.md](docs/storage.md) — CSV invariants and why there's no total
 - [docs/tripit-api.md](docs/tripit-api.md) — investigated, not used, and why
+- [docs/stability.md](docs/stability.md) — what 1.x promises not to break, and so
+  what needs a new major version
 - [docs/contrail-gh.md](docs/contrail-gh.md) — **what a change here obliges in the
   template repo**
 
