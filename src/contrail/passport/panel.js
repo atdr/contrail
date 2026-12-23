@@ -416,6 +416,7 @@ Passport.panel = (() => {
       add("Contrail impact", `${impact[0].toUpperCase()}${impact.slice(1)}`);
     }
     add("Estimate", source(flight)[2]);
+    add("Figure from", flight.easaLabel ? "EASA Flight Emissions Label" : null);
     add("Model version", flight.modelVersion ? `TIM ${flight.modelVersion}` : null);
 
     const body = element("div", "flight-detail-body");

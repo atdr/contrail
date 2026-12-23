@@ -192,9 +192,14 @@ def test_facts_a_flight_lacks_are_left_out_of_the_payload():
     """Every flight is embedded, so a key that would only say null costs
     bytes on every one of them. The page reads a missing key as unknown."""
     flight = only([row(emissions_kg_economy="", emissions_kg_actual="", arrival_time="not-a-time")])
-    for key in ("cabinKg", "contrailsImpact", "modelVersion", "arrival"):
+    for key in ("cabinKg", "contrailsImpact", "modelVersion", "easaLabel", "arrival"):
         assert key not in flight, key
     assert flight["departure"] == "2026-03-04T20:30-05:00"
+
+
+def test_only_an_easa_figure_is_marked_as_one():
+    assert only([row(emissions_data_source="EASA")])["easaLabel"] is True
+    assert "easaLabel" not in only([row(emissions_data_source="TIM")])
 
 
 def test_tim_distance_is_not_embedded():
