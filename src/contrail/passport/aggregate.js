@@ -10,6 +10,8 @@ Passport.aggregate = (() => {
   const sum = (rows, field) => rows.reduce((total, row) => total + (row[field] || 0), 0);
   const withEmissions = (rows) => rows.filter((flight) => flight.kg !== null);
   const completed = (rows) => rows.filter((flight) => flight.departed);
+  // A flight with no date is neither flown nor upcoming.
+  const upcoming = (rows) => rows.filter((flight) => !flight.departed && flight.date);
   const pricedCompleted = (rows) => withEmissions(completed(rows));
 
   const scoped = (flights, year) =>
@@ -263,6 +265,7 @@ Passport.aggregate = (() => {
     sum,
     withEmissions,
     completed,
+    upcoming,
     pricedCompleted,
     scoped,
     metricRows,

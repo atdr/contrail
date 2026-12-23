@@ -20,6 +20,7 @@ refuses that as a violation, so the test fails only when it had to wait.
 
 from __future__ import annotations
 
+import re
 import threading
 from datetime import UTC, datetime
 from functools import partial
@@ -224,7 +225,7 @@ def open_passport(page, problems, tmp_path, passport_format, site_origin):
         # networkidle, so a request the page makes after load is recorded
         # before the test inspects `problems`, not only at teardown.
         page.goto(url, wait_until="networkidle")
-        page.locator("#hero-value").filter(has_text="CO").wait_for()
+        page.locator("#hero-value").filter(has_text=re.compile(r"\S")).wait_for()
         return page
 
     return open_

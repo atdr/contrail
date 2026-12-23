@@ -249,6 +249,12 @@ h3 {
   line-height: 1.05;
   letter-spacing: 0;
 }
+/* Words where a figure would be, small enough for a 320px phone. */
+.hero-value.is-text {
+  font-size: clamp(1.6rem, 7.4vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
 .hero-context {
   min-height: 1.5em;
   margin-top: 8px;
@@ -682,9 +688,16 @@ h3 {
 .network-cuts .ranking-chart {
   height: 180px;
 }
+/* A section or a ranking with nothing to show: showEmpty() in main.js puts
+   one sentence under its heading, and the rest closes up. */
 .empty {
-  padding: 18px 0;
+  margin: 10px 0 0;
   color: var(--muted);
+}
+.empty:empty,
+.is-empty > :not(.section-head, .ranking-head, .empty, .methodology),
+.is-empty > .section-head > :not(:first-child) {
+  display: none;
 }
 
 .compositions {
@@ -767,6 +780,11 @@ h3 {
 .network-cuts {
   display: grid;
   gap: 22px;
+}
+/* Empty rankings are shorter than the chart beside them: leave the room at
+   the foot rather than stretch the control and headings over it. */
+.network-cuts:has(.is-empty) {
+  align-content: start;
 }
 .network-cuts h3 {
   margin-bottom: 0;
