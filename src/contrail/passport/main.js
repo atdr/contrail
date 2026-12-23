@@ -500,7 +500,20 @@
     Object.assign(state, patch);
     if (!changed.size) return;
     render(changed);
+    if (changed.has("year")) revealYear();
     writeHash();
+  }
+
+  // Scrolls the year picker alone, never the page as scrollIntoView() may,
+  // and only for a chosen year that is not wholly in view. It stops short of
+  // the edge so the neighbouring year shows and the row reads as scrollable.
+  function revealYear() {
+    const nav = $("periods");
+    const view = nav.getBoundingClientRect();
+    const box = nav.querySelector('[aria-pressed="true"]').getBoundingClientRect();
+    const peek = 48;
+    if (box.left < view.left - 1) nav.scrollLeft += box.left - view.left - peek;
+    else if (box.right > view.right + 1) nav.scrollLeft += box.right - view.right + peek;
   }
 
   function buildPeriods() {
@@ -529,6 +542,9 @@
     nav.addEventListener("scroll", updateControls, { passive: true });
     window.addEventListener("resize", updateControls);
     requestAnimationFrame(updateControls);
+    // Reports once the row is laid out, then only when its own size changes,
+    // so a phone's toolbar resizing the window leaves a scrolled row alone.
+    new ResizeObserver(revealYear).observe(nav);
   }
 
   function openRanking(key) {

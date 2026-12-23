@@ -1762,6 +1762,64 @@ def test_a_chosen_year_says_how_it_compares_with_the_one_before(open_passport):
     assert " vs " not in text(page, "#hero-context")  # 2024 has no flights
 
 
+def year_in_view(page: Page, label: str) -> bool:
+    """Whether a year's button is wholly inside the picker's visible part."""
+    return page.evaluate(
+        """label => {
+          const nav = document.getElementById("periods");
+          const view = nav.getBoundingClientRect();
+          const button = [...nav.children].find(el => el.textContent === label);
+          const box = button.getBoundingClientRect();
+          return box.left >= view.left - 1 && box.right <= view.right + 1;
+        }""",
+        label,
+    )
+
+
+def test_the_chosen_year_stays_in_view_in_the_picker(open_passport, page):
+    """With more years than fit, a linked year, or one chosen from the
+    trajectory, was selected out of sight (#158). Only the picker scrolls.
+    Its buttons are not clicked here: Playwright scrolls those into view."""
+    page.set_viewport_size(VIEWPORTS["mobile"])
+    rows = [
+        row(flight_date=f"{year}-05-10", origin="LHR", destination="JFK", emissions_kg_actual="100")
+        for year in range(2012, 2027)
+    ]
+    page = open_passport(rows)
+    base = page.url.split("#")[0]
+    assert not year_in_view(page, "2012")  # the row overflows, or this proves nothing
+
+    # Chosen from the trajectory, whose first bar is the oldest year.
+    page.locator("#trend-chart").scroll_into_view_if_needed()
+    before = page.evaluate("scrollY")
+    click_bar(page, "trend-chart", 0)
+    pressed(page, "#periods button:text-is('2012')")
+    assert year_in_view(page, "2012")
+    assert page.evaluate("scrollY") == before
+
+    # Chosen by the address the page opens at.
+    page.goto(f"{base}#year=2013", wait_until="networkidle")
+    page.evaluate("scrollTo(0, 0)")
+    page.reload(wait_until="networkidle")
+    pressed(page, "#periods button:text-is('2013')")
+    assert year_in_view(page, "2013")
+    assert page.evaluate("scrollY") == 0
+
+    # Scrolled away by hand, then the row changes width.
+    page.evaluate("document.getElementById('periods').scrollLeft = 0")
+    assert not year_in_view(page, "2013")
+    page.set_viewport_size(VIEWPORTS["narrow"])
+    page.wait_for_function(
+        """() => {
+          const view = document.getElementById("periods").getBoundingClientRect();
+          const box = document.querySelector('#periods [aria-pressed="true"]')
+            .getBoundingClientRect();
+          return box.left >= view.left - 1 && box.right <= view.right + 1;
+        }"""
+    )
+    assert page.evaluate("scrollY") == 0
+
+
 def test_the_year_in_progress_is_compared_to_date(open_passport):
     """2026 is the year the page was generated in (14 August), so its total
     so far is set against 2025 up to 14 August, not against all of 2025,
