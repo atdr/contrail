@@ -492,17 +492,15 @@ Passport.charts = (() => {
     $(id).setAttribute("role", "img");
     $(id).setAttribute(
       "aria-label",
-      entries.length
-        ? entries
-            .map((entry) => {
-              const categoriesText =
-                breakdown === "total"
-                  ? ""
-                  : `; ${[...entry[breakdown].keys()].map((label) => `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`).join(", ")}`;
-              return `${entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
-            })
-            .join(", ")
-        : `No flights with the data required for ${metric === "distance" ? "distance intensity" : metric === "duration" ? "time intensity" : "total impact"} in this period`,
+      entries
+        .map((entry) => {
+          const categoriesText =
+            breakdown === "total"
+              ? ""
+              : `; ${[...entry[breakdown].keys()].map((label) => `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`).join(", ")}`;
+          return `${entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
+        })
+        .join(", "),
     );
     draw(id, {
       type: "bar",
@@ -660,11 +658,9 @@ Passport.charts = (() => {
     $(`${id}-chart`).setAttribute("role", "img");
     $(`${id}-chart`).setAttribute(
       "aria-label",
-      entries.length
-        ? entries
-            .map(([label, kg]) => `${label}: ${formatNumber(total ? (kg / total) * 100 : 0, 1)}%`)
-            .join(", ")
-        : "No priced flights in this period",
+      entries
+        .map(([label, kg]) => `${label}: ${formatNumber(total ? (kg / total) * 100 : 0, 1)}%`)
+        .join(", "),
     );
     draw(`${id}-chart`, {
       type: "bar",

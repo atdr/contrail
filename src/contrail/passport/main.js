@@ -27,6 +27,7 @@
     sum,
     withEmissions,
     completed,
+    upcoming,
     pricedCompleted,
     scoped,
     metricRows,
@@ -86,6 +87,42 @@
   // The data behind each ranking's "See all" dialog, as last drawn.
   const rankingData = new Map();
 
+  // What a figure per km or per hour lacks where no flight has it.
+  const NEEDS = { distance: "Needs airport locations", duration: "Needs scheduled times" };
+
+  // Show `message` in place of what `container`, a section or one ranking,
+  // holds under its heading, or bring that back when there is none. Returns
+  // whether it is empty, so the caller can leave its charts undrawn: they
+  // keep their last size and data until there is something to draw again.
+  function showEmpty(container, message) {
+    let note = container.querySelector(":scope > .empty");
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "empty";
+      container.firstElementChild.after(note);
+    }
+    note.textContent = message || "";
+    container.classList.toggle("is-empty", Boolean(message));
+    return Boolean(message);
+  }
+
+  const sectionOf = (headingId) => $(headingId).closest("section");
+
+  // Why a period has no completed flights, or none with an estimate, for the
+  // sections drawn from those alone. Null where it has some.
+  function noneCompleted(rows) {
+    if (completed(rows).length) return null;
+    return state.year === null
+      ? "No completed flights yet"
+      : `No completed flights in ${state.year}`;
+  }
+
+  function noneEstimated(rows) {
+    if (pricedCompleted(rows).length) return null;
+    const period = state.year === null ? "" : ` in ${state.year}`;
+    return noneCompleted(rows) || `No completed flight${period} has an estimate`;
+  }
+
   // The headline figure for `metric` over `rows`: total kg, g per km or kg
   // per hour, or null where no flight carries what it needs.
   function headline(rows, metric) {
@@ -137,10 +174,25 @@
     return `Passenger emissions across ${formatNumber(priced)} of ${flights}; ${formatNumber(missing)} ${missing === 1 ? "has" : "have"} no estimate`;
   }
 
+  // With nothing flown, what there is instead: the flights still to come.
+  function upcomingContext(rows) {
+    const booked = upcoming(rows);
+    const priced = withEmissions(booked);
+    if (!data.flights.length) {
+      return "The log has no flights yet. Add some, then regenerate your Passport.";
+    }
+    if (!booked.length) return "No flight in the log has a date";
+    const flights = `${formatNumber(booked.length)} upcoming flight${booked.length === 1 ? "" : "s"}`;
+    if (!priced.length) return `${flights}, with no estimate`;
+    const some = priced.length < booked.length ? `${formatNumber(priced.length)} of them ` : "";
+    return `${flights}, ${some}estimated at ${formatMassText(sum(priced, "kg"))} CO₂e`;
+  }
+
   function renderHero(rows) {
     const completedRows = completed(rows);
     const priced = withEmissions(completedRows);
-    const planned = withEmissions(rows.filter((flight) => !flight.departed));
+    const booked = upcoming(rows);
+    const planned = withEmissions(booked);
     const distanceRows = metricRows(rows, "distanceKm");
     const durationRows = metricRows(rows, "durationHours");
     const allDistanceRows = completedRows.filter((flight) => flight.distanceKm !== null);
@@ -151,15 +203,21 @@
 
     let value;
     let context;
-    if (state.metric === "distance") {
+    if (!completedRows.length) {
+      value = "No completed flights";
+      context = upcomingContext(rows);
+    } else if (!priced.length) {
+      value = "Not available";
+      context = emissionsContext(completedRows.length, 0);
+    } else if (state.metric === "distance") {
       value = distanceKm
         ? `${formatNumber((sum(distanceRows, "kg") * 1000) / distanceKm, 1)} <small>g CO₂e / passenger-km</small>`
-        : "Not available";
+        : NEEDS.distance;
       context = "Weighted intensity using one consistent great-circle distance method";
     } else if (state.metric === "duration") {
       value = durationHours
         ? `${formatNumber(sum(durationRows, "kg") / durationHours, 1)} <small>kg CO₂e / block hour</small>`
-        : "Needs arrival times";
+        : NEEDS.duration;
       context = "Weighted intensity using scheduled gate-to-gate time";
     } else {
       value = formatKg(totalKg);
@@ -167,19 +225,31 @@
     }
 
     $("hero-value").innerHTML = value;
+    $("hero-value").classList.toggle("is-text", !value.includes("<small>"));
     $("hero-context").textContent = `${context}${yearOnYear(rows)}`;
     $("flight-count").textContent = formatNumber(completedRows.length);
-    $("distance-total").textContent = allDistanceRows.length
-      ? `${formatNumber(sum(allDistanceRows, "distanceKm"))} km`
-      : "Not available";
-    $("duration-total").textContent = allDurationRows.length
-      ? `${formatNumber(sum(allDurationRows, "durationHours"), 1)} h`
-      : "Needs arrival times";
-    $("planned-total").innerHTML = formatKg(sum(planned, "kg"));
+    // Nothing flown is a true 0 km and 0 h; flights lacking either are not.
+    $("distance-total").textContent =
+      allDistanceRows.length || !completedRows.length
+        ? `${formatNumber(sum(allDistanceRows, "distanceKm"))} km`
+        : "Not available";
+    $("duration-total").textContent =
+      allDurationRows.length || !completedRows.length
+        ? `${formatNumber(sum(allDurationRows, "durationHours"), 1)} h`
+        : NEEDS.duration;
+    $("planned-total").innerHTML =
+      booked.length && !planned.length ? "No estimate" : formatKg(sum(planned, "kg"));
   }
 
   function renderTrend() {
     const series = yearSeries(data.flights, data.years);
+    const nothing = !data.flights.length
+      ? "No flights in the log yet"
+      : series.length
+        ? "No flight in the log has an estimate"
+        : "No flight in the log has a date";
+    const charted = series.some((item) => withEmissions(item.rows).length);
+    if (showEmpty(sectionOf("trend-heading"), charted ? null : nothing)) return;
     const categories = breakdownCategories(withEmissions(data.flights), state.trendBreakdown);
     // A click on a year chooses it; a click on the chosen year goes back to
     // all time.
@@ -196,20 +266,22 @@
     const current = state.year
       ? series.find((item) => item.year === state.year)
       : series.findLast((item) => withEmissions(completed(item.rows)).length) || series.at(-1);
-    const trendUnit = current && Math.max(current.completed, current.planned) >= 1000 ? "t" : "kg";
+    const trendUnit = Math.max(current.completed, current.planned) >= 1000 ? "t" : "kg";
+    const unpriced = completed(current.rows).length && !pricedCompleted(current.rows).length;
     $("trend-note-label").textContent = state.year
       ? `${state.year}, completed`
-      : data.years.length
-        ? "Latest year, completed"
-        : "No dated flights";
-    $("trend-note-value").innerHTML = current
-      ? formatKg(current.completed, trendUnit)
-      : "No flights";
-    $("trend-note-copy").textContent = current?.planned
-      ? `Plus ${formatMassText(current.planned, trendUnit)} CO₂e from upcoming flights.`
-      : current
-        ? "No upcoming impact remains in this period."
-        : "Add flights, then regenerate your Passport.";
+      : "Latest year, completed";
+    $("trend-note-value").innerHTML = unpriced
+      ? "No estimate"
+      : formatKg(current.completed, trendUnit);
+    const booked = upcoming(current.rows).length;
+    const planned = withEmissions(upcoming(current.rows)).length;
+    const some = planned < booked ? `${formatNumber(planned)} of ${formatNumber(booked)} ` : "";
+    $("trend-note-copy").textContent = planned
+      ? `Plus ${formatMassText(current.planned, trendUnit)} CO₂e from ${some}upcoming flights.`
+      : booked
+        ? `No estimate for ${formatNumber(booked)} upcoming flight${booked === 1 ? "" : "s"}.`
+        : "No upcoming impact remains in this period.";
   }
 
   // Draw a ranking's top six and keep the whole list for its dialog.
@@ -217,13 +289,16 @@
   // its tooltip is of. `kind` is the flight panel filter an entry opens.
   function showRanking(key, title, entries, breakdown, metric, periodKg, kind) {
     rankingData.set(key, { title, entries, breakdown, metric, periodKg, kind });
-    charts.ranking(key, entries.slice(0, 6), breakdown, metric, periodKg, kind);
+    if (!showEmpty($(key).closest(".ranking"), entries.length ? null : NEEDS[metric])) {
+      charts.ranking(key, entries.slice(0, 6), breakdown, metric, periodKg, kind);
+    }
     // Shown for a short ranking too: the canvas cannot take focus, so the
     // dialog's list of buttons is the keyboard's only way to its flights.
     document.querySelector(`[data-ranking="${key}"]`).hidden = entries.length === 0;
   }
 
   function renderPatterns(rows) {
+    if (showEmpty(sectionOf("patterns-heading"), noneEstimated(rows))) return;
     const buckets = patternBuckets(rows, state.pattern, state.patternBreakdown);
     charts.pattern(buckets, state.patternBreakdown, state.pattern);
     charts.legend("pattern-legend", state.patternBreakdown, buckets.categories);
@@ -300,7 +375,7 @@
     );
   }
 
-  function renderExtreme(id, label, item, formatter) {
+  function renderExtreme(id, label, item, formatter, needs) {
     const target = $(id);
     target.replaceChildren();
     const heading = document.createElement("span");
@@ -308,7 +383,7 @@
     target.append(heading);
     if (!item) {
       const empty = document.createElement("p");
-      empty.textContent = "Needs the required source data.";
+      empty.textContent = needs;
       target.append(empty);
       return;
     }
@@ -328,19 +403,21 @@
   }
 
   function renderExtremes(rows) {
+    if (showEmpty(sectionOf("extremes-heading"), noneEstimated(rows))) return;
     const { total, distance, duration } = extremes(rows);
     const mass = (value) => `${formatMassText(value)} CO₂e`;
     const perKm = (value) => `${formatNumber(value, 1)} g CO₂e / passenger-km`;
     const perHour = (value) => `${formatNumber(value, 1)} kg CO₂e / block hour`;
     renderExtreme("lightest-total", "Lightest", total[0], mass);
     renderExtreme("heaviest-total", "Heaviest", total.at(-1), mass);
-    renderExtreme("lightest-distance", "Lightest", distance[0], perKm);
-    renderExtreme("heaviest-distance", "Heaviest", distance.at(-1), perKm);
-    renderExtreme("lightest-duration", "Lightest", duration[0], perHour);
-    renderExtreme("heaviest-duration", "Heaviest", duration.at(-1), perHour);
+    renderExtreme("lightest-distance", "Lightest", distance[0], perKm, NEEDS.distance);
+    renderExtreme("heaviest-distance", "Heaviest", distance.at(-1), perKm, NEEDS.distance);
+    renderExtreme("lightest-duration", "Lightest", duration[0], perHour, NEEDS.duration);
+    renderExtreme("heaviest-duration", "Heaviest", duration.at(-1), perHour, NEEDS.duration);
   }
 
   function renderRankings(rows) {
+    if (showEmpty(sectionOf("drivers-heading"), noneEstimated(rows))) return;
     charts.composition(
       "cabins",
       groupAll(rows, (row) => visualCategory(row, "cabin")),
@@ -398,6 +475,7 @@
 
   function renderQuality(rows) {
     const done = completed(rows);
+    showEmpty(sectionOf("quality-heading"), noneCompleted(rows));
     const count = (key) => done.filter(QUALITY[key].test).length;
     const airports = new Set(
       done.flatMap((flight) => [flight.origin, flight.destination]).filter(Boolean),
@@ -422,7 +500,7 @@
     $("country-count").textContent = String(countries.size);
     const assumed = count("cabin:assumed");
     $("methodology").textContent =
-      `Impact figures are per passenger. Distance intensity uses ${data.meta.distanceMethod}. Time intensity uses ${data.meta.durationMethod}. ${assumed ? `${assumed} flight${assumed === 1 ? "" : "s"} without cabin data ${assumed === 1 ? "is" : "are"} shown as Economy in charts.` : "Every flight has cabin data."} Missing values are never extrapolated.`;
+      `Impact figures are per passenger. Distance intensity uses ${data.meta.distanceMethod}. Time intensity uses ${data.meta.durationMethod}. ${assumed ? `${assumed} flight${assumed === 1 ? "" : "s"} without cabin data ${assumed === 1 ? "is" : "are"} shown as Economy in charts.` : done.length ? "Every flight has cabin data." : ""} Missing values are never extrapolated.`;
   }
 
   // Each section, in page order, with the state keys it reads. A section is

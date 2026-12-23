@@ -703,14 +703,14 @@ def test_a_period_without_durations_says_so(open_passport):
         [row(flight_date="2026-06-01", origin="LHR", destination="CDG", emissions_kg_actual="60")]
     )
     page.locator("#metric-tabs [data-value=duration]").click()
-    assert text(page, "#hero-value") == "Needs arrival times"
-    assert text(page, "#duration-total") == "Needs arrival times"
+    assert text(page, "#hero-value") == "Needs scheduled times"
+    assert text(page, "#duration-total") == "Needs scheduled times"
 
 
 @pytest.mark.both_formats
 def test_an_empty_log_renders_without_error(open_passport):
     page = open_passport([])
-    assert text(page, "#hero-value") == "0 kg CO₂e"
+    assert text(page, "#hero-value") == "No completed flights"
     expect(page.locator("#map-caption-text")).to_have_text("No priced routes in this period")
 
 
