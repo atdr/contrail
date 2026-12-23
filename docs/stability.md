@@ -83,10 +83,15 @@ Any release may change these.
 
 ## Python versions
 
-Dropping a Python version is not a breaking change. It happens only in a minor
-or major version, and only once that Python version has
-[reached its end of life](https://devguide.python.org/versions/). `pip` does not
-install a release that your Python is too old for.
+contrail supports a small set of recent Python versions, not every one that is
+still maintained. A minor version may drop one at any time, before it reaches its
+end of life and without a warning release first, for example to use a feature
+that only newer versions have. This is not a breaking change. A patch version
+never drops one.
+
+`pip` does not install a release that your Python is too old for. It picks the
+newest one that still supports it, or stops with an error if you pinned a newer
+one. Older releases stay available, but fixes go only into the newest.
 
 ## How something stable is removed
 
