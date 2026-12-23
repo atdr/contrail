@@ -55,6 +55,7 @@ Passport.map = (() => {
   let focused = null; // the IATA code of the airport in focus, or null
   let active = null; // the airport holding the tab stop
   let hovered = null; // { route } or { airport } under the pointer or keyboard
+  let released = null; // the last pointerup on the map; see onClick
   let size = [0, 0];
   const HIT_RADIUS = 12; // an airport's pointer target, wider than its dot
 
@@ -101,6 +102,9 @@ Passport.map = (() => {
     svg.addEventListener("pointerleave", () => {
       if (!svg.contains(document.activeElement)) setHover(null);
       hideTooltip();
+    });
+    svg.addEventListener("pointerup", (event) => {
+      released = event;
     });
     svg.addEventListener("click", onClick);
     // A press would focus the element hit, which can be a neighbour's
@@ -457,12 +461,12 @@ Passport.map = (() => {
   // pointer. Targets are wider than dots and overlap, and the heaviest is
   // drawn on top, so the element hit can be a neighbour's target lying over
   // the dot the pointer is actually on.
-  function airportAt(event) {
+  function airportAt(event, point = event) {
     const hit = event.target.closest(".airport");
     if (!hit) return null;
     const box = svg.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
+    const x = point.clientX - box.left;
+    const y = point.clientY - box.top;
     let nearest = hit.dataset.iata;
     let best = Infinity;
     positions.forEach(([px, py], iata) => {
@@ -505,8 +509,15 @@ Passport.map = (() => {
     }
   }
 
+  // Chrome reports a click in whole pixels, rounded down, while hovering and
+  // the release before it keep the fraction. Dots can be closer than a pixel
+  // or two, so a click uses its release, to select the airport the tooltip named.
   function onClick(event) {
-    const iata = airportAt(event);
+    const exact =
+      released &&
+      Math.abs(released.clientX - event.clientX) < 1 &&
+      Math.abs(released.clientY - event.clientY) < 1;
+    const iata = airportAt(event, exact ? released : event);
     if (iata) {
       activate(iata);
       return;

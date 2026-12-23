@@ -22,7 +22,7 @@ Passport.panel = (() => {
     visualCategory,
     UNKNOWN,
   } = Passport.format;
-  const { QUALITY, completed } = Passport.aggregate;
+  const { QUALITY, completed, upcoming } = Passport.aggregate;
 
   const $ = (id) => document.getElementById(id);
 
@@ -159,8 +159,7 @@ Passport.panel = (() => {
       definition.pool === "any"
         ? source
         : definition.pool === "upcoming"
-          ? // A flight with no date is neither flown nor upcoming.
-            source.filter((flight) => !flight.departed && flight.date)
+          ? upcoming(source)
           : definition.pool === "dated"
             ? source.filter((flight) => flight.date)
             : completed(source);
