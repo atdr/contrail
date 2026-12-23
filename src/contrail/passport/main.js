@@ -400,8 +400,11 @@
     // Totals that add up two kinds of figure say so; one kind needs no note.
     const kinds = ["included", "excluded"].map((kind) => [kind, count(`pollutants:${kind}`)]);
     kinds.forEach(([kind, value]) => {
-      $(`pollutants-${kind}`).textContent =
-        `${formatNumber(value)} flight${value === 1 ? "" : "s"}`;
+      const button = $(`pollutants-${kind}`);
+      button.textContent = `${formatNumber(value)} flight${value === 1 ? "" : "s"}`;
+      // Read out of its sentence, a bare count does not say which kind it is.
+      const { label } = QUALITY[`pollutants:${kind}`];
+      button.setAttribute("aria-label", `${button.textContent}, ${label.toLowerCase()}`);
     });
     $("pollutants-notice").hidden = kinds.some(([, value]) => value === 0);
     $("airport-count").textContent = String(airports.size);
