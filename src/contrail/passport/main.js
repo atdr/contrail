@@ -123,6 +123,20 @@
     return ` · ${formatChange((now - before) / before)} vs ${previous}${toDate ? " to date" : ""}`;
   }
 
+  // What the total covers: a completed flight with no figure adds nothing to
+  // it, so the sentence says how many of those there are.
+  function emissionsContext(flown, priced) {
+    const flights = `${formatNumber(flown)} completed flight${flown === 1 ? "" : "s"}`;
+    const missing = flown - priced;
+    if (!missing) return `Passenger emissions across ${flights}`;
+    if (!priced) {
+      return flown === 1
+        ? "No estimate for the completed flight"
+        : `No estimate for any of ${flights}`;
+    }
+    return `Passenger emissions across ${formatNumber(priced)} of ${flights}; ${formatNumber(missing)} ${missing === 1 ? "has" : "have"} no estimate`;
+  }
+
   function renderHero(rows) {
     const completedRows = completed(rows);
     const priced = withEmissions(completedRows);
@@ -149,7 +163,7 @@
       context = "Weighted intensity using scheduled gate-to-gate time";
     } else {
       value = formatKg(totalKg);
-      context = `Passenger emissions across ${formatNumber(completedRows.length)} completed flights`;
+      context = emissionsContext(completedRows.length, priced.length);
     }
 
     $("hero-value").innerHTML = value;
@@ -184,15 +198,15 @@
       : series.findLast((item) => withEmissions(completed(item.rows)).length) || series.at(-1);
     const trendUnit = current && Math.max(current.completed, current.planned) >= 1000 ? "t" : "kg";
     $("trend-note-label").textContent = state.year
-      ? String(state.year)
+      ? `${state.year}, completed`
       : data.years.length
-        ? "Latest year"
+        ? "Latest year, completed"
         : "No dated flights";
     $("trend-note-value").innerHTML = current
       ? formatKg(current.completed, trendUnit)
       : "No flights";
     $("trend-note-copy").textContent = current?.planned
-      ? `${formatMassText(current.planned, trendUnit)} CO₂e comes from upcoming flights.`
+      ? `Plus ${formatMassText(current.planned, trendUnit)} CO₂e from upcoming flights.`
       : current
         ? "No upcoming impact remains in this period."
         : "Add flights, then regenerate your Passport.";

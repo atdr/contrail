@@ -129,7 +129,9 @@ def test_the_hero_and_summary_match_the_fixture(open_passport):
     page = open_passport()
 
     assert text(page, "#hero-value") == "1.8 t CO₂e"
-    assert text(page, "#hero-context") == "Passenger emissions across 4 completed flights"
+    assert text(page, "#hero-context") == (
+        "Passenger emissions across 3 of 4 completed flights; 1 has no estimate"
+    )
     assert text(page, "#flight-count") == "4"
     assert text(page, "#planned-total") == "900 kg CO₂e"
     assert text(page, "#airport-count") == "4"
@@ -1755,7 +1757,8 @@ def test_a_chosen_year_says_how_it_compares_with_the_one_before(open_passport):
     assert " vs " not in text(page, "#hero-context")
     page.get_by_role("button", name="2026", exact=True).click()
     assert re.fullmatch(
-        r"Passenger emissions across 3 completed flights · [-−]79% vs 2025 to date",
+        r"Passenger emissions across 2 of 3 completed flights; 1 has no estimate"
+        r" · [-−]79% vs 2025 to date",
         text(page, "#hero-context"),
     )
     page.get_by_role("button", name="2025", exact=True).click()
@@ -1818,6 +1821,28 @@ def test_the_chosen_year_stays_in_view_in_the_picker(open_passport, page):
         }"""
     )
     assert page.evaluate("scrollY") == 0
+
+
+@pytest.mark.parametrize(
+    ("priced", "unpriced", "sentence"),
+    [
+        (1, 0, "Passenger emissions across 1 completed flight"),
+        (2, 0, "Passenger emissions across 2 completed flights"),
+        (1, 2, "Passenger emissions across 1 of 3 completed flights; 2 have no estimate"),
+        (0, 1, "No estimate for the completed flight"),
+        (0, 2, "No estimate for any of 2 completed flights"),
+    ],
+)
+def test_the_headline_says_which_flights_it_covers(open_passport, priced, unpriced, sentence):
+    """It counted flights that add nothing to its total (#157)."""
+    figures = ["100"] * priced + [""] * unpriced
+    rows = [
+        row(
+            flight_date=f"2025-05-{day:02}", origin="LHR", destination="JFK", emissions_kg_actual=kg
+        )
+        for day, kg in enumerate(figures, start=1)
+    ]
+    assert text(open_passport(rows), "#hero-context") == sentence
 
 
 def test_the_year_in_progress_is_compared_to_date(open_passport):
@@ -2018,13 +2043,14 @@ def test_the_latest_year_tile_skips_a_year_of_bookings_only(open_passport):
         ),
     ]
     page = open_passport(rows)
-    assert text(page, "#trend-note-label") == "Latest year"
+    assert text(page, "#trend-note-label") == "Latest year, completed"
     assert text(page, "#trend-note-value") == "1.5 t CO₂e"
 
     page.get_by_role("button", name=str(NOW.year + 1), exact=True).click()
-    assert text(page, "#trend-note-label") == str(NOW.year + 1)
+    assert text(page, "#trend-note-label") == f"{NOW.year + 1}, completed"
     assert text(page, "#trend-note-value") == "0 kg CO₂e"
-    expect(page.locator("#trend-note-copy")).to_contain_text("400 kg")
+    # Extra to the figure above it, not a part of it (#157).
+    assert text(page, "#trend-note-copy") == "Plus 400 kg CO₂e from upcoming flights."
 
 
 def test_a_departure_moves_the_flight_from_planned_to_completed(open_passport):
