@@ -246,7 +246,7 @@
     const nothing = !data.flights.length
       ? "No flights in the log yet"
       : series.length
-        ? "No flight in the log has an estimate"
+        ? `No ${withEmissions(data.flights).length ? "dated " : ""}flight in the log has an estimate`
         : "No flight in the log has a date";
     const charted = series.some((item) => withEmissions(item.rows).length);
     if (showEmpty(sectionOf("trend-heading"), charted ? null : nothing)) return;
