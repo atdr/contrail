@@ -21,8 +21,8 @@ look of Passport, and you should be the one who decides when that happens.
 - **An existing value keeps its meaning**, such as `cancelled` in `status` or
   `exact` in `emissions_source`. A minor version may add a new value, so treat
   one you do not know as unknown rather than as an error.
-- **`source` values do not change**: `tripit_ical`, `flighty_csv` and
-  `openflights_csv`.
+- **The existing `source` values do not change**: `tripit_ical`, `flighty_csv` and
+  `openflights_csv`. A minor version that adds an importer adds a value.
 - **`source_id` keeps matching the flight it was written for.** It is the
   source's own id where there is one: the event UID from an iCal feed, or
   Flighty's flight id. Otherwise contrail makes one up. If a fix has to change
