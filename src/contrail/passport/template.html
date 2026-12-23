@@ -542,6 +542,24 @@
             <h2 id="quality-heading">Estimate quality</h2>
           </div>
         </div>
+        <p class="quality-notice" id="pollutants-notice" hidden>
+          These totals mix two kinds of figure:
+          <button
+            class="count-link"
+            id="pollutants-included"
+            type="button"
+            data-open-panel="quality:pollutants:included"
+          ></button>
+          with short-lived pollutants included (Travel Impact Model 4.0 and
+          later) and
+          <button
+            class="count-link"
+            id="pollutants-excluded"
+            type="button"
+            data-open-panel="quality:pollutants:excluded"
+          ></button>
+          with greenhouse gases only (earlier versions and EASA labels).
+        </p>
         <div class="quality-layout">
           <button
             class="quality-total opens-panel"
