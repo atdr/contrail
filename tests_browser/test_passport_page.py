@@ -1407,9 +1407,14 @@ def test_a_click_between_two_close_dots_selects_the_airport_the_tooltip_names(op
     assert lead(*aim) > 0.1
     assert lead(math.floor(aim[0]), math.floor(aim[1])) < -0.1
 
+    # Pressed nearest Heathrow and released, within the same pixel, nearest
+    # London City: the tooltip follows the pointer, so the click does too.
+    page.mouse.move(math.floor(aim[0]), math.floor(aim[1]))
+    expect(page.locator(".chart-tooltip")).to_contain_text("LHR")
+    page.mouse.down()
     page.mouse.move(*aim)
     expect(page.locator(".chart-tooltip")).to_contain_text("LCY")
-    page.mouse.click(*aim)
+    page.mouse.up()
     expect(page.locator("#map-focus-label")).to_contain_text("LCY")
 
 

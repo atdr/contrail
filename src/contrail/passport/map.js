@@ -55,7 +55,7 @@ Passport.map = (() => {
   let focused = null; // the IATA code of the airport in focus, or null
   let active = null; // the airport holding the tab stop
   let hovered = null; // { route } or { airport } under the pointer or keyboard
-  let pressed = null; // the last pointerdown on the map; see onClick
+  let released = null; // the last pointerup on the map; see onClick
   let size = [0, 0];
   const HIT_RADIUS = 12; // an airport's pointer target, wider than its dot
 
@@ -103,8 +103,8 @@ Passport.map = (() => {
       if (!svg.contains(document.activeElement)) setHover(null);
       hideTooltip();
     });
-    svg.addEventListener("pointerdown", (event) => {
-      pressed = event;
+    svg.addEventListener("pointerup", (event) => {
+      released = event;
     });
     svg.addEventListener("click", onClick);
     // A press would focus the element hit, which can be a neighbour's
@@ -509,15 +509,15 @@ Passport.map = (() => {
     }
   }
 
-  // Chrome reports a click in whole pixels, rounded down, while the press and
-  // the hover before it keep the fraction. Dots can be closer than a pixel
-  // or two, so a click uses its press, to select the airport the tooltip named.
+  // Chrome reports a click in whole pixels, rounded down, while hovering and
+  // the release before it keep the fraction. Dots can be closer than a pixel
+  // or two, so a click uses its release, to select the airport the tooltip named.
   function onClick(event) {
     const exact =
-      pressed &&
-      Math.abs(pressed.clientX - event.clientX) < 1 &&
-      Math.abs(pressed.clientY - event.clientY) < 1;
-    const iata = airportAt(event, exact ? pressed : event);
+      released &&
+      Math.abs(released.clientX - event.clientX) < 1 &&
+      Math.abs(released.clientY - event.clientY) < 1;
+    const iata = airportAt(event, exact ? released : event);
     if (iata) {
       activate(iata);
       return;
