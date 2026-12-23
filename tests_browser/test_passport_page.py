@@ -1379,6 +1379,40 @@ def test_a_click_on_a_dot_selects_it_under_a_heavier_neighbour_s_target(open_pas
     expect(airport(page, "LCY")).to_have_attribute("aria-current", "true")
 
 
+def test_a_click_between_two_close_dots_selects_the_airport_the_tooltip_names(open_passport, page):
+    """Chrome reports a click in whole pixels, rounded down, and a hover with
+    its fraction. The click here is nearest London City as aimed and nearest
+    Heathrow once rounded, so it selected the one the tooltip did not name."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    rows = [
+        row(flight_date="2025-05-01", origin="LHR", destination="SYD", emissions_kg_actual="3000"),
+        row(flight_date="2025-06-01", origin="LCY", destination="EDI", emissions_kg_actual="50"),
+    ]
+    page = open_passport(rows)
+
+    def centre(iata: str) -> tuple[float, float]:
+        box = airport(page, iata).locator(".airport-dot").bounding_box()
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    lcy, lhr = centre("LCY"), centre("LHR")
+
+    def lead(x: float, y: float) -> float:
+        """How much nearer a point is to London City than to Heathrow."""
+        return math.dist((x, y), lhr) - math.dist((x, y), lcy)
+
+    # Of the points around the two dots, the one that rounding flips furthest.
+    left, top = math.floor(lhr[0]) - 1, math.floor(lhr[1]) - 1
+    points = [(left + i / 10, top + j / 10) for i in range(50) for j in range(30)]
+    aim = max(points, key=lambda p: min(lead(*p), -lead(math.floor(p[0]), math.floor(p[1]))))
+    assert lead(*aim) > 0.1
+    assert lead(math.floor(aim[0]), math.floor(aim[1])) < -0.1
+
+    page.mouse.move(*aim)
+    expect(page.locator(".chart-tooltip")).to_contain_text("LCY")
+    page.mouse.click(*aim)
+    expect(page.locator("#map-focus-label")).to_contain_text("LCY")
+
+
 def test_the_keyboard_reaches_and_operates_the_map(open_passport, page):
     """The airports are one tab stop, entered at the heaviest; arrow keys
     move between them, Enter focuses and then opens, Escape shows all. See
