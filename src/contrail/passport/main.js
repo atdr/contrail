@@ -239,6 +239,9 @@
         : NEEDS.duration;
     $("planned-total").innerHTML =
       booked.length && !planned.length ? "No estimate" : formatKg(sum(planned, "kg"));
+    document.querySelectorAll(".summary-item strong").forEach((tile) => {
+      tile.classList.toggle("is-text", !/\d/.test(tile.textContent));
+    });
   }
 
   function renderTrend() {
