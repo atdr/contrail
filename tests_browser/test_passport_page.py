@@ -605,7 +605,7 @@ def test_charts_follow_a_scheme_change_while_open(open_passport, page):
     page.emulate_media(color_scheme="light")
     page = open_passport()
     tick = "id => Chart.getChart(id).options.scales.x.ticks.color"
-    assert page.evaluate(tick, "trend-chart") == "rgb(100, 112, 104)"
+    assert page.evaluate(tick, "trend-chart") == "rgb(93, 105, 97)"
     light_grid = page.evaluate("Chart.getChart('trend-chart').options.scales.y.grid.color")
 
     page.emulate_media(color_scheme="dark")

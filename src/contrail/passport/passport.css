@@ -4,7 +4,7 @@
   --surface: light-dark(#ffffff, #17211b);
   --surface-soft: light-dark(#e8f1eb, #223129);
   --text: light-dark(#132019, #f1f6f2);
-  --muted: light-dark(#647068, #a5b2aa);
+  --muted: light-dark(#5d6961, #a5b2aa);
   --line: light-dark(#dce5df, #34443a);
   --chart-grid: light-dark(rgba(100, 112, 104, 0.16), rgba(165, 178, 170, 0.18));
   --forest: light-dark(#123c2c, #1a4d39);
@@ -23,6 +23,15 @@
   --reason-leisure: #efbe4f;
   --reason-crew: #a95a32;
   --category-unknown: #76827b;
+  /* The letter on each badge, at 4.5:1 or more on its colour above. axe skips
+     text of one character, so recheck these by hand when a colour changes. */
+  --badge-dark: #06100b;
+  --cabin-economy-ink: var(--badge-dark);
+  --cabin-premium-ink: var(--badge-dark);
+  --cabin-business-ink: var(--badge-dark);
+  --cabin-first-ink: #fff;
+  --cabin-private-ink: #fff;
+  --category-unknown-ink: var(--badge-dark);
   /* What a flight tag's category colour is mixed into in dark mode: the
      dark card, so a tag reads as a tint of it rather than a pastel sticker. */
   --tag-dark-base: #17211b;
@@ -502,9 +511,11 @@ h3 {
   margin-right: 8px;
   white-space: nowrap;
 }
+/* Not muted: a map zoomed to short routes puts land under the caption, where
+   muted text is too faint. */
 .map-caption span,
 .map-legend {
-  color: var(--muted);
+  color: var(--text);
 }
 /* The note wraps as a whole rather than leaving a word on a line alone. */
 .map-caption span {
@@ -847,7 +858,7 @@ h3 {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  color: #fff;
+  color: var(--icon-ink, #fff);
   background: var(--icon-bg, var(--teal));
   font-size: 0.62rem;
   font-weight: 750;

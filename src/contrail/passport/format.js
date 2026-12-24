@@ -126,8 +126,9 @@ Passport.format = (() => {
     getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
   // Everything that depends on which cabin or reason a flight has, in one
-  // place. `color` is a CSS custom property, `badge` the icon's text, and
-  // `tag` the flight tag's label where it is not the category's own text.
+  // place. `color` is a CSS custom property (a cabin badge's letter takes the
+  // same name plus "-ink"), `badge` the icon's text, and `tag` the flight
+  // tag's label where it is not the category's own text.
   const CATEGORIES = {
     cabin: {
       premium: { color: "--cabin-premium", badge: "E+", tagClass: "cabin-premium" },
@@ -209,6 +210,7 @@ Passport.format = (() => {
     icon.textContent = entry.badge;
     if (kind === "cabin") {
       icon.style.setProperty("--icon-bg", cssColor(entry.color));
+      icon.style.setProperty("--icon-ink", `var(${entry.color}-ink)`);
       if (entry.wide) icon.classList.add("wide");
     } else {
       icon.classList.add("reason-icon");
