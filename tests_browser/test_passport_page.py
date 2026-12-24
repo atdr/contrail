@@ -298,6 +298,10 @@ def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
     key = page.locator("#cabins-legend .composition-label").all_inner_texts()
     assert [" ".join(entry.split()[1:]) for entry in key] == cabins
 
+    # A redraw measures the bars again rather than shortening them further.
+    page.evaluate("() => { const c = Chart.getChart('routes'); c.update(); c.update(); }")
+    assert page.evaluate(gaps, "routes") == [0, 2, 2, 2, 2]
+
     page.locator("[data-ranking=routes]").evaluate("el => el.click()")
     segments = page.locator("#ranking-dialog .ranking-segment").evaluate_all(
         "els => els.map(el => el.getBoundingClientRect()).map(box => [box.left, box.right])"
@@ -305,6 +309,38 @@ def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
     assert len(segments) == 5
     for (_, right), (left, _) in zip(segments, segments[1:], strict=False):
         assert 1.5 < left - right < 2.5
+
+
+def test_a_tiny_stack_segment_keeps_a_pixel_and_hatched_ones_get_a_gap(open_passport):
+    """The gap comes out of the later segment, which must not vanish for it:
+    12 kg beside 1.5 t is narrower than the gap itself."""
+    priced = dict(origin="LHR", destination="JFK")
+    page = open_passport(
+        [
+            row(flight_date="2026-03-01", emissions_kg_actual="1500", **priced),
+            row(
+                flight_date="2026-03-02",
+                cabin_class_known="business",
+                emissions_kg_actual="12",
+                **priced,
+            ),
+            row(flight_date="2026-09-01", emissions_kg_actual="900", **priced),
+        ]
+    )
+    page.locator("[data-control=driverBreakdown][data-value=cabin]").click()
+    bars = """id => {
+      const chart = Chart.getChart(id);
+      const end = chart.options.indexAxis === "y" ? "x" : "y";
+      return chart.data.datasets.map((set, i) => [set, chart.getDatasetMeta(i).data])
+        .flatMap(([set, bars]) => bars.filter((bar, i) => set.data[i] > 0))
+        .map(bar => [bar.base, bar[end]]);
+    }"""
+    (_, economy_end), (base, end) = page.evaluate(bars, "routes")
+    assert 0.9 < end - base <= 1.1 and economy_end <= base
+
+    # Completed below, upcoming hatched above; up the screen is a smaller y.
+    (_, completed_top), (upcoming_base, _) = page.evaluate(bars, "trend-chart")
+    assert 1.9 < completed_top - upcoming_base < 2.1
 
 
 def hover(page: Page, canvas: str, index: int) -> None:
