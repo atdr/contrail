@@ -844,6 +844,75 @@ def test_the_summary_is_an_even_grid(open_passport, page, viewport, columns):
     assert len({top for _, top in boxes}) == 6 // columns
 
 
+@pytest.mark.parametrize("width", [320, 390, 901, 980, 1101, 1440])
+def test_long_figures_stay_on_one_line_inside_their_cards(open_passport, page, width):
+    """The airport and country column ran past its card, long distances wrapped
+    and pushed their tile out of line, and See all and the map's key wrapped
+    at 320px (#162). A log this long also makes the counts four digits."""
+    page.set_viewport_size({"width": width, "height": 900})
+    start = NOW.date() - timedelta(days=1200)
+    page = open_passport(
+        [
+            row(
+                flight_date=str(start + timedelta(days=day)),
+                origin="LHR",
+                destination="SYD" if day % 2 else "JFK",
+                departure_time=f"{start + timedelta(days=day)}T08:00:00+00:00",
+                arrival_time=f"{start + timedelta(days=day)}T20:30:00+00:00",
+                cabin_class_known=["economy", "premium_economy", "business"][day % 3],
+                emissions_kg_actual="1500",
+            )
+            for day in range(1100)
+        ]
+    )
+    assert re.fullmatch(r"\d\d,\d{3},\d{3} km", text(page, "#distance-total"))
+    faults = page.evaluate(
+        """() => {
+          const faults = [];
+          const shown = selector =>
+            [...document.querySelectorAll(selector)].filter(el => el.getClientRects().length);
+          const textBox = el => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect();
+          };
+          // Past the right padding edge of the card it sits in.
+          const inside = (selector, card) => {
+            for (const el of shown(selector)) {
+              const box = el.closest(card);
+              const edge = box.getBoundingClientRect().right
+                - parseFloat(getComputedStyle(box).paddingRight);
+              const right = Math.max(el.getBoundingClientRect().right, textBox(el).right);
+              if (right > edge + 0.6) faults.push(`${selector} passes its card by ${right - edge}`);
+            }
+          };
+          inside(".network-cuts > *, .network-cuts .see-all, .network-cuts canvas", "section");
+          inside(".quality-group h3, .quality-group span, .quality-group strong", ".quality-group");
+          inside(".quality-total strong", ".quality-total");
+          inside(".summary-item strong", "section");
+          for (const el of shown(".summary-item strong, .see-all, .map-legend > span")) {
+            const line = parseFloat(getComputedStyle(el).fontSize) * 1.8;
+            if (textBox(el).height > line) faults.push(`wraps: ${el.textContent}`);
+          }
+          for (const el of shown(".composition-label")) {
+            if (el.scrollWidth > el.clientWidth) faults.push(`cut off: ${el.textContent}`);
+          }
+          // Tiles that share a row share the height of their label and figure.
+          const rows = new Map();
+          for (const tile of shown(".summary-item")) {
+            const top = Math.round(tile.getBoundingClientRect().top);
+            const figure = Math.round(textBox(tile.querySelector("strong")).bottom);
+            rows.set(top, [...(rows.get(top) || []), figure]);
+          }
+          for (const figures of rows.values()) {
+            if (Math.max(...figures) - Math.min(...figures) > 2) faults.push(`uneven: ${figures}`);
+          }
+          return faults;
+        }"""
+    )
+    assert faults == []
+
+
 def test_the_trend_note_sits_level_with_the_chart(open_passport, page):
     """The note was pinned to the bottom of its column, with empty space
     above it beside the chart."""
