@@ -641,7 +641,7 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
     # Each colour's relative luminance, 0 to 255. Chrome reports a plain
     # colour as rgb() and a color-mix() as color(srgb r g b) with 0 to 1
     # channels; both are parsed here.
-    styles = """els => {
+    styles = """() => {
       const luminance = colour => {
         const srgb = colour.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+)/);
         const [r, g, b] = srgb
@@ -649,7 +649,7 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
           : colour.match(/[\\d.]+/g).slice(0, 3).map(Number);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      return els.map(el => {
+      return [...document.querySelectorAll(".flight-tag")].map(el => {
         const style = getComputedStyle(el);
         return [el.className, luminance(style.backgroundColor), luminance(style.color),
                 style.boxShadow];
@@ -658,14 +658,16 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
 
     page.emulate_media(color_scheme="light")
     page = open_passport()
-    light = page.locator(".flight-tag").evaluate_all(styles)
+    light = page.evaluate(styles)
+    # The scheme change redraws the page and replaces every tag, and a tag read
+    # after it is detached reports no colour at all. So mark the light tags,
+    # wait until the redraw has replaced them, and read the new ones in one step.
+    page.evaluate(
+        "() => document.querySelectorAll('.flight-tag').forEach(el => { el.dataset.light = '' })"
+    )
     page.emulate_media(color_scheme="dark")
-    # The scheme change redraws the page, cards and their tags included, in
-    # a task of its own. Read the tags only once that redraw has replaced
-    # them, or a detached tag reports no colour at all.
-    page.wait_for_function("() => matchMedia('(prefers-color-scheme: dark)').matches")
-    page.evaluate("() => new Promise(r => setTimeout(() => requestAnimationFrame(r)))")
-    dark = page.locator(".flight-tag").evaluate_all(styles)
+    page.wait_for_function("() => !document.querySelector('.flight-tag[data-light]')")
+    dark = page.evaluate(styles)
 
     assert {name for name, *_ in light} >= {
         "flight-tag cabin-business",
