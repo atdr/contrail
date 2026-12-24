@@ -247,6 +247,66 @@ def test_a_key_appears_only_when_a_chart_is_broken_down(open_passport):
         expect(page.locator(key)).to_be_hidden()
 
 
+def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
+    """Cabins sorted by size gave no order to read them by, and neighbouring
+    blues ran together (#161). The heaviest cabin is last here, so an order by
+    size would be the reverse."""
+    cabins = ["Economy", "Premium Economy", "Business", "First", "Private"]
+    page = open_passport(
+        [
+            row(
+                flight_date=f"2026-03-{day:02}",
+                origin="LHR",
+                destination="JFK",
+                cabin_class_known=cabin.lower().replace(" ", "_"),
+                emissions_kg_actual=str(day * 100),
+            )
+            for day, cabin in enumerate(cabins, start=1)
+        ]
+    )
+    # The space before each drawn segment of the first bar with any, in px. The
+    # axis itself may sit half a pixel off the bar, so that much is ignored.
+    gaps = """id => {
+      const chart = Chart.getChart(id);
+      const sets = chart.data.datasets;
+      const index = sets[0].data.findIndex(value => value > 0);
+      const end = chart.options.indexAxis === "y" ? "x" : "y";
+      const bars = sets.map((set, i) => chart.getDatasetMeta(i).data[index])
+        .filter((bar, i) => sets[i].data[index] > 0);
+      const zero = chart.scales[end].getPixelForValue(0);
+      return bars.map((bar, i) => {
+        const space = Math.abs(bar.base - (i ? bars[i - 1][end] : zero));
+        return space <= 0.5 ? 0 : Math.round(space * 10) / 10;
+      });
+    }"""
+    charts = ["trend-chart", "pattern-chart", "routes"]
+    for canvas in charts:
+        assert page.evaluate(gaps, canvas) == [0], canvas  # a total is one whole bar
+
+    for tabs in ["trend", "pattern", "driver"]:
+        page.locator(f"[data-control={tabs}Breakdown][data-value=cabin]").click()
+    for canvas in charts:
+        drawn = [
+            name.removesuffix(" · completed")
+            for name, values in datasets(page, canvas).items()
+            if sum(values)
+        ]
+        assert drawn == cabins, canvas
+        assert page.evaluate(gaps, canvas) == [0, 2, 2, 2, 2], canvas
+    assert list(datasets(page, "cabins-chart")) == cabins
+    assert page.evaluate(gaps, "cabins-chart") == [0, 2, 2, 2, 2]
+    key = page.locator("#cabins-legend .composition-label").all_inner_texts()
+    assert [" ".join(entry.split()[1:]) for entry in key] == cabins
+
+    page.locator("[data-ranking=routes]").evaluate("el => el.click()")
+    segments = page.locator("#ranking-dialog .ranking-segment").evaluate_all(
+        "els => els.map(el => el.getBoundingClientRect()).map(box => [box.left, box.right])"
+    )
+    assert len(segments) == 5
+    for (_, right), (left, _) in zip(segments, segments[1:], strict=False):
+        assert 1.5 < left - right < 2.5
+
+
 def hover(page: Page, canvas: str, index: int) -> None:
     """Move the mouse onto the middle of bar `index` of the chart `canvas`."""
     x, y = page.evaluate(
