@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.0](https://github.com/atdr/contrail/compare/v0.11.0...v0.12.0) (2026-12-23)
+
+
+### Features
+
+* **passport:** say when totals mix figures with and without short-lived pollutants ([#177](https://github.com/atdr/contrail/issues/177)) ([bbb0538](https://github.com/atdr/contrail/commit/bbb05389e2fc2eecbc50d839d6a01b0a29b2945c))
+
+
+### Bug Fixes
+
+* **passport:** give a period without completed flights a clear empty state ([#180](https://github.com/atdr/contrail/issues/180)) ([eea2575](https://github.com/atdr/contrail/commit/eea25752d10bf110e335ba807c69581394b91971))
+* **passport:** keep the selected year visible in the year picker ([#179](https://github.com/atdr/contrail/issues/179)) ([3711088](https://github.com/atdr/contrail/commit/3711088bfbc9cc478ab89a62be43ab51ebaf75b9))
+* **passport:** say which flights the headline and trajectory note cover ([#178](https://github.com/atdr/contrail/issues/178)) ([89e2ec1](https://github.com/atdr/contrail/commit/89e2ec178ba5d3694a6e46154cd876499ec2c0bd))
+
+
+### Documentation
+
+* say what 1.x keeps stable ([#175](https://github.com/atdr/contrail/issues/175)) ([0ffd5fb](https://github.com/atdr/contrail/commit/0ffd5fb61c8964d077e52675dd5da8fa1f9cb6aa))
+
 ## [0.11.0](https://github.com/atdr/contrail/compare/v0.10.0...v0.11.0) (2026-12-21)
 
 
