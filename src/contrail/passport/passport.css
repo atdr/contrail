@@ -14,11 +14,15 @@
   --blue: light-dark(#3775b7, #6db0f1);
   --danger: light-dark(#a43d35, #ff9188);
   --total-value: #0b8071;
-  --cabin-economy: #69b9df;
-  --cabin-premium: #519fd2;
-  --cabin-business: #377fbd;
-  --cabin-first: #2b62a0;
-  --cabin-private: #21477e;
+  /* One blue in even steps of lightness, each about 1.6:1 against the next in
+     light and 1.55:1 in dark, so cabins stacked side by side stay distinct.
+     Five steps that far apart cannot all reach 3:1 against the card, so the
+     step nearest it, Economy in light and Private in dark, sits near 2:1. */
+  --cabin-economy: light-dark(#69b9df, #a3e0fe);
+  --cabin-premium: light-dark(#2891ca, #68b6e7);
+  --cabin-business: light-dark(#066cac, #3b90d3);
+  --cabin-first: light-dark(#034a88, #1f6db9);
+  --cabin-private: light-dark(#04285b, #204e90);
   --reason-business: #dc8044;
   --reason-leisure: #efbe4f;
   --reason-crew: #a95a32;
@@ -28,7 +32,7 @@
   --badge-dark: #06100b;
   --cabin-economy-ink: var(--badge-dark);
   --cabin-premium-ink: var(--badge-dark);
-  --cabin-business-ink: var(--badge-dark);
+  --cabin-business-ink: light-dark(#fff, var(--badge-dark));
   --cabin-first-ink: #fff;
   --cabin-private-ink: #fff;
   --category-unknown-ink: var(--badge-dark);
@@ -1099,12 +1103,14 @@ h3 {
 }
 .ranking-fill {
   display: flex;
+  /* A share of a short bar, so the gaps never crowd out its segments. */
+  gap: min(2px, 4%);
   height: 100%;
   overflow: hidden;
   border-radius: 999px;
 }
 .ranking-segment {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   height: 100%;
 }
 .ranking-breakdown {

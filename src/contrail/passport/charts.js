@@ -12,11 +12,11 @@ Passport.charts = (() => {
     massUnit,
     MONTHS,
     cssColor,
+    byCategory,
     categoryColor,
     categoryIcon,
     visualCategory,
     isUnknown,
-    unknownLast,
     tooltipContent,
   } = Passport.format;
   const { sum, withEmissions, rankingMetricValue, rankingCategoryValue } = Passport.aggregate;
@@ -38,7 +38,7 @@ Passport.charts = (() => {
   // route, airline or aircraft and should not read as one.
   const entryColor = (label) => cssColor(isUnknown(label) ? "--category-unknown" : "--total-value");
   const breakdownColor = (breakdown, category) =>
-    breakdown === "total" ? totalColor() : categoryColor(breakdown, category);
+    breakdown === "total" ? totalColor() : canvasColor(categoryColor(breakdown, category));
 
   // Chart colours are the stylesheet's, read at each draw. A custom property
   // set with light-dark() computes to that function rather than a colour, so
@@ -47,10 +47,18 @@ Passport.charts = (() => {
   const probe = document.createElement("span");
   probe.hidden = true;
   document.body.append(probe);
-  function themeColor(name) {
-    probe.style.color = `var(${name})`;
+  function resolveColor(color) {
+    probe.style.color = color;
     return getComputedStyle(probe).color;
   }
+  const themeColor = (name) => resolveColor(`var(${name})`);
+  // As #rrggbb, which is what hatchPattern() and dim() add an alpha to.
+  const canvasColor = (color) =>
+    `#${resolveColor(color)
+      .match(/\d+/g)
+      .slice(0, 3)
+      .map((channel) => Number(channel).toString(16).padStart(2, "0"))
+      .join("")}`;
 
   function chartTheme() {
     return {
@@ -356,6 +364,31 @@ Passport.charts = (() => {
     return canvas.getContext("2d").createPattern(hatch, "repeat");
   }
 
+  // Separates the segments of a stack: each starts a little after the one
+  // before it ends. The bar itself is shortened rather than edged in the
+  // card's colour, so the card shows through in either scheme and a hatched
+  // segment keeps its outline. A segment is never cut below 1px, and the first
+  // of a stack, which is all of an unstacked bar, is left whole.
+  const SEGMENT_GAP = 2;
+  const segmentGaps = {
+    id: "passport-segment-gaps",
+    afterDatasetsUpdate(chart) {
+      const end = chart.options.indexAxis === "y" ? "x" : "y";
+      const started = new Set();
+      chart.data.datasets.forEach((dataset, datasetIndex) => {
+        chart.getDatasetMeta(datasetIndex).data.forEach((bar, index) => {
+          if (!(dataset.data[index] > 0)) return;
+          if (started.has(index)) {
+            const length = bar[end] - bar.base;
+            const gap = Math.min(SEGMENT_GAP, Math.max(0, Math.abs(length) - 1));
+            bar.base += Math.sign(length) * gap;
+          }
+          started.add(index);
+        });
+      });
+    },
+  };
+
   function stackedBorderRadius(axis, radius = 7) {
     return (context) => {
       const active = context.chart.data.datasets
@@ -379,7 +412,7 @@ Passport.charts = (() => {
     };
   }
 
-  // A ranking's breakdown categories, heaviest across its entries first;
+  // A ranking's breakdown categories across its entries, in stacking order;
   // none for the total.
   function rankingCategories(entries, breakdown, metric) {
     const categoryTotals = new Map();
@@ -391,9 +424,7 @@ Passport.charts = (() => {
         });
       });
     }
-    return [...categoryTotals.entries()]
-      .sort((a, b) => unknownLast(a[0], b[0]) || b[1] - a[1])
-      .map((entry) => entry[0]);
+    return [...categoryTotals.entries()].sort(byCategory(breakdown)).map((entry) => entry[0]);
   }
 
   const MEASURE_NAMES = { total: "Total", distance: "Per km", duration: "Per hour" };
@@ -410,7 +441,7 @@ Passport.charts = (() => {
         : [...entry[breakdown].keys()]
             .map((category) => [category, rankingCategoryValue(entry, breakdown, category, metric)])
             .filter(([, part]) => part > 0)
-            .sort((a, b) => unknownLast(a[0], b[0]) || b[1] - a[1]);
+            .sort(byCategory(breakdown));
     const rows = parts.length
       ? parts.map(([category, part]) => ({
           label: category,
@@ -483,8 +514,8 @@ Passport.charts = (() => {
         : categories.map((category) => ({
             label: category,
             data: entries.map((entry) => rankingCategoryValue(entry, breakdown, category, metric)),
-            backgroundColor: categoryColor(breakdown, category),
-            hoverBackgroundColor: categoryColor(breakdown, category),
+            backgroundColor: breakdownColor(breakdown, category),
+            hoverBackgroundColor: breakdownColor(breakdown, category),
             borderSkipped: false,
             borderRadius: stackedBorderRadius("y"),
             barPercentage: 0.72,
@@ -497,7 +528,13 @@ Passport.charts = (() => {
           const categoriesText =
             breakdown === "total"
               ? ""
-              : `; ${[...entry[breakdown].keys()].map((label) => `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`).join(", ")}`;
+              : `; ${categories
+                  .filter((label) => entry[breakdown].has(label))
+                  .map(
+                    (label) =>
+                      `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`,
+                  )
+                  .join(", ")}`;
           return `${entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
         })
         .join(", "),
@@ -509,7 +546,7 @@ Passport.charts = (() => {
         datasets,
         valueLabels: { totals, metric },
       },
-      plugins: [rankingValueLabels],
+      plugins: [segmentGaps, rankingValueLabels],
       options: {
         animation: false,
         responsive: true,
@@ -669,8 +706,8 @@ Passport.charts = (() => {
         datasets: entries.map(([label, kg], index) => ({
           label,
           data: [kg],
-          backgroundColor: categoryColor(kind, label),
-          hoverBackgroundColor: categoryColor(kind, label),
+          backgroundColor: breakdownColor(kind, label),
+          hoverBackgroundColor: breakdownColor(kind, label),
           borderSkipped: false,
           borderRadius:
             index === 0
@@ -681,6 +718,7 @@ Passport.charts = (() => {
           barThickness: 28,
         })),
       },
+      plugins: [segmentGaps],
       options: {
         animation: false,
         responsive: true,
@@ -819,7 +857,7 @@ Passport.charts = (() => {
         })),
         valueLabels: { totals, unit: maximum >= 1000 ? "t" : "kg" },
       },
-      plugins: [periodValueLabels],
+      plugins: [segmentGaps, periodValueLabels],
       options: {
         animation: false,
         responsive: true,
@@ -945,7 +983,7 @@ Passport.charts = (() => {
         datasets,
         valueLabels: { totals, unit: maximum >= 1000 ? "t" : "kg" },
       },
-      plugins: [periodValueLabels],
+      plugins: [segmentGaps, periodValueLabels],
       options: {
         animation: false,
         responsive: true,

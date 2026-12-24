@@ -128,9 +128,11 @@ Passport.format = (() => {
   // Everything that depends on which cabin or reason a flight has, in one
   // place. `color` is a CSS custom property (a cabin badge's letter takes the
   // same name plus "-ink"), `badge` the icon's text, and `tag` the flight
-  // tag's label where it is not the category's own text.
+  // tag's label where it is not the category's own text. Cabins are listed in
+  // class order, which is the order they stack in.
   const CATEGORIES = {
     cabin: {
+      economy: { color: "--cabin-economy", badge: "E", tagClass: "cabin-economy" },
       premium: { color: "--cabin-premium", badge: "E+", tagClass: "cabin-premium" },
       business: {
         color: "--cabin-business",
@@ -146,7 +148,6 @@ Passport.format = (() => {
         tagClass: "cabin-private",
         tag: "Private",
       },
-      economy: { color: "--cabin-economy", badge: "E", tagClass: "cabin-economy" },
       unknown: { color: "--category-unknown", badge: "?", tagClass: "tag-unknown" },
     },
     reason: {
@@ -191,6 +192,15 @@ Passport.format = (() => {
 
   const category = (kind, label) => CATEGORIES[kind][categoryKey(kind, label)];
   const categoryColor = (kind, label) => cssColor(category(kind, label).color);
+
+  // Sorts [label, value] pairs into the order charts, keys and tooltips show
+  // them: cabins in class order, reasons heaviest first, Unknown always last.
+  const CABIN_ORDER = Object.keys(CATEGORIES.cabin);
+  const cabinRank = (label) => CABIN_ORDER.indexOf(categoryKey("cabin", label));
+  const byCategory = (kind) => (a, b) =>
+    unknownLast(a[0], b[0]) ||
+    (kind === "cabin" ? cabinRank(a[0]) - cabinRank(b[0]) : 0) ||
+    b[1] - a[1];
 
   // A flight without cabin data is charted as Economy, the assumption TIM makes.
   function visualCategory(row, kind) {
@@ -293,6 +303,7 @@ Passport.format = (() => {
     routeName,
     cssColor,
     categoryColor,
+    byCategory,
     visualCategory,
     categoryIcon,
     flightTags,

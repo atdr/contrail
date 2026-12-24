@@ -229,11 +229,11 @@ def test_a_key_appears_only_when_a_chart_is_broken_down(open_passport):
         page.locator(f"{tabs} [data-value=cabin]").click()
         expect(page.locator(key)).to_be_visible()
     trend = page.locator("#trend-legend li").all_inner_texts()
-    assert [entry.split()[-1] for entry in trend] == ["Business", "Economy", "Upcoming"]
+    assert [entry.split()[-1] for entry in trend] == ["Economy", "Business", "Upcoming"]
     assert page.locator("#trend-legend li .category-icon").count() == 2
     assert [entry.split()[-1] for entry in page.locator("#driver-legend li").all_inner_texts()] == [
-        "Business",
         "Economy",
+        "Business",
     ]
 
     page.locator("#pattern-breakdown-tabs [data-value=reason]").click()
@@ -309,8 +309,8 @@ def test_a_ranking_tooltip_gives_the_entry_in_full(open_passport, page):
     hover(page, "routes", 0)  # JFK-LHR: 1.5 t business, 250 kg economy
     assert tooltip_lines(page)[:6] == [
         "JFK ↔ LHR",
-        "Business 1.5 t",
         "Economy 0.3 t",
+        "Business 1.5 t",
         "Total 1.8 t",
         "Flights 2",
         "Share of CO₂e 96.7%",
