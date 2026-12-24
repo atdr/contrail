@@ -1702,9 +1702,26 @@ footer {
   .panel-sort select {
     min-height: 44px;
   }
-  .flight-panel .dialog-close {
+  .period-picker {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+  }
+  .period-scroll {
     width: 44px;
     height: 44px;
+    margin-top: 0;
+  }
+  /* A long dialog title would otherwise squeeze the button. */
+  .dialog-close {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+  }
+  /* Grows into the gaps above and below, so its focus ring never crosses the
+     card's text. The gap below is the smaller one. */
+  .card-open {
+    min-height: 44px;
+    margin-block: -10px -5px;
+    padding-block: 10px;
   }
   .see-all {
     padding-inline: 14px;
