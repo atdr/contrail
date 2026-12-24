@@ -66,6 +66,10 @@ A CSV using the pre-v0.1.0 schema (`tripit_uid`, `cumulative_kg_economy`) is
 migrated in memory on read. Without it, pointing contrail at one would fail to
 recognise any row, re-import every flight and re-price the lot.
 
+This stays for all of 1.x, as [stability.md](stability.md#the-flight-log)
+promises. The next save writes the file in the current format. It carries over
+only the columns contrail owns, so copy the file first if you added your own.
+
 ## Seams
 
 `normalize_rows`, `kg_value` and `total_kg` live in `storage/__init__.py`, not on

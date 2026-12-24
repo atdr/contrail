@@ -28,9 +28,10 @@ look of Passport, and you should be the one who decides when that happens.
   Flighty's flight id. Otherwise contrail makes one up. If a fix has to change
   how those are made, contrail finds the old ones in the log and updates them,
   except where it cannot tell two flights apart.
-- **Columns you add yourself are kept.**
-- **1.x reads any log written by 0.1.0 or later.** An older version reading a
-  log that a newer one wrote is not promised.
+- **Columns you add yourself are kept**, except in a log from before 0.1.0.
+- **1.x reads a log written by any earlier version**, including
+  [one from before 0.1.0](storage.md#older-files). An older version reading a log
+  that a newer one wrote is not promised.
 
 ### Settings
 
