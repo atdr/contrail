@@ -1708,6 +1708,11 @@ footer {
   .map-legend > span:first-child {
     flex-basis: 100%;
   }
+  /* Room for the longest word beside a long figure in a wide fallback font. */
+  .composition-row,
+  .composition-label {
+    gap: 6px;
+  }
   .metric-tabs,
   .pattern-tabs {
     gap: 2px;
