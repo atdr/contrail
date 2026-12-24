@@ -625,12 +625,16 @@
       $("period-newer").disabled = nav.scrollLeft <= 1;
       $("period-older").disabled = nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1;
     };
-    $("period-newer").addEventListener("click", () =>
-      nav.scrollBy({ left: -nav.clientWidth * 0.75, behavior: "smooth" }),
-    );
-    $("period-older").addEventListener("click", () =>
-      nav.scrollBy({ left: nav.clientWidth * 0.75, behavior: "smooth" }),
-    );
+    // Read at each click, so a setting changed while the page is open counts.
+    const page = (direction) => {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      nav.scrollBy({
+        left: direction * nav.clientWidth * 0.75,
+        behavior: reduced ? "auto" : "smooth",
+      });
+    };
+    $("period-newer").addEventListener("click", () => page(-1));
+    $("period-older").addEventListener("click", () => page(1));
     nav.addEventListener("scroll", updateControls, { passive: true });
     window.addEventListener("resize", updateControls);
     requestAnimationFrame(updateControls);
