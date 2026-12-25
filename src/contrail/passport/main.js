@@ -239,6 +239,10 @@
         : NEEDS.duration;
     $("planned-total").innerHTML =
       booked.length && !planned.length ? "No estimate" : formatKg(sum(planned, "kg"));
+    // Any script's digits: figures are written in the reader's locale.
+    document.querySelectorAll(".summary-item strong").forEach((tile) => {
+      tile.classList.toggle("is-text", !/\p{Nd}/u.test(tile.textContent));
+    });
   }
 
   function renderTrend() {
