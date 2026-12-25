@@ -827,6 +827,73 @@ def test_a_mouse_keeps_the_compact_controls(open_passport, page):
     assert max(heights.values()) < 44, heights
 
 
+def test_the_year_arrows_card_buttons_and_close_button_are_44px_on_touch(browser, tmp_path):
+    """The coarse pointer rules left these out, and a long title squeezed the
+    dialog's close button further (#163)."""
+    output = render(fixture_rows(), tmp_path / "passport.html", NOW)
+    context = browser.new_context(
+        viewport=VIEWPORTS["narrow"], has_touch=True, is_mobile=True, locale="en-GB"
+    )
+    try:
+        page = context.new_page()
+        page.goto(output.as_uri())
+        page.locator("#hero-value").filter(has_text="CO").wait_for()
+        size = "els => els.map(el => [el.offsetWidth, el.offsetHeight])"
+        arrows = page.locator("#period-newer, #period-older").evaluate_all(size)
+        cards = page.locator(".card-open").evaluate_all(size)
+        assert len(arrows) == 2 and cards
+        page.locator("[data-ranking=routes]").evaluate("el => el.click()")
+        close = page.locator("#ranking-dialog-close").evaluate_all(size)
+        small = [box for box in arrows + cards + close if min(box) < 44]
+        assert small == [], (arrows, cards, close)
+    finally:
+        context.close()
+
+
+def test_a_long_dialog_title_leaves_the_close_button_round(open_passport, page):
+    page.set_viewport_size(VIEWPORTS["narrow"])
+    page = open_passport()
+    page.locator("#ranking-dialog-title").evaluate("el => el.closest('dialog').showModal()")
+    page.locator("#ranking-dialog-title").evaluate("el => { el.textContent = 'Long '.repeat(30) }")
+    box = page.locator("#ranking-dialog-close").bounding_box()
+    assert (box["width"], box["height"]) == (40, 40)
+
+
+def test_the_year_arrows_jump_when_reduced_motion_is_requested(open_passport, page):
+    """They always scrolled smoothly (#163). A jump has moved the row by the
+    time the click returns; a smooth scroll has yet to start. The setting is
+    changed with the page open, so it must be read at each click."""
+    page.set_viewport_size(VIEWPORTS["mobile"])
+    page.emulate_media(reduced_motion="no-preference")
+    page = open_passport(
+        [
+            row(flight_date=f"{year}-05-10", origin="LHR", destination="JFK")
+            for year in range(2012, 2027)
+        ]
+    )
+    click = """id => {
+      const nav = document.getElementById("periods");
+      const before = nav.scrollLeft;
+      document.getElementById(id).click();
+      return nav.scrollLeft - before;
+    }"""
+    assert page.evaluate(click, "period-older") == 0
+    page.wait_for_function("() => !document.getElementById('period-newer').disabled")
+
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("() => { document.getElementById('periods').scrollLeft = 0 }")
+    page.wait_for_function("() => document.getElementById('period-newer').disabled")
+    assert page.evaluate(click, "period-older") > 100
+    page.wait_for_function("() => !document.getElementById('period-newer').disabled")
+    assert page.evaluate(click, "period-newer") < -100
+
+
+def test_the_trajectory_note_is_not_a_landmark_inside_another(open_passport):
+    page = open_passport()
+    expect(page.get_by_role("note").filter(has=page.locator("#trend-note-value"))).to_be_visible()
+    expect(page.get_by_role("complementary")).to_have_count(0)
+
+
 @pytest.mark.parametrize(
     ("viewport", "columns"),
     [(VIEWPORTS["desktop"], 3), ({"width": 768, "height": 1024}, 3), (VIEWPORTS["mobile"], 2)],
