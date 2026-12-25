@@ -683,6 +683,43 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
         assert fill < 90 < ink, (name, fill, ink)
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_every_cabin_badge_letter_meets_aa_contrast(open_passport, page, scheme):
+    """White letters fell to 2.19:1 on the lighter blues (#160). axe skips
+    text of one character, so each badge is measured here."""
+    page.emulate_media(color_scheme=scheme)
+    cabins = ["economy", "premium_economy", "business", "first", "private"]
+    page = open_passport(
+        [
+            row(
+                flight_date=f"2026-03-{day:02}",
+                origin="LHR",
+                destination="JFK",
+                cabin_class_known=cabin,
+                emissions_kg_actual=str(day * 100),
+            )
+            for day, cabin in enumerate(cabins, start=1)
+        ]
+    )
+    badges = page.locator(".category-icon:not(.reason-icon)").evaluate_all(
+        """els => els.map(el => {
+          const luminance = colour => {
+            const [r, g, b] = colour.match(/[\\d.]+/g).slice(0, 3).map(Number).map(channel => {
+              const c = channel / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const style = getComputedStyle(el);
+          const [dark, light] = [style.color, style.backgroundColor].map(luminance)
+            .sort((a, b) => a - b);
+          return [el.textContent, (light + 0.05) / (dark + 0.05)];
+        })"""
+    )
+    assert {letter for letter, _ in badges} == {"E", "E+", "B", "F", "VIP"}
+    assert [badge for badge in badges if badge[1] < 4.5] == []
+
+
 # -- incomplete data ----------------------------------------------------------
 
 
