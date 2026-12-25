@@ -605,7 +605,7 @@ def test_charts_follow_a_scheme_change_while_open(open_passport, page):
     page.emulate_media(color_scheme="light")
     page = open_passport()
     tick = "id => Chart.getChart(id).options.scales.x.ticks.color"
-    assert page.evaluate(tick, "trend-chart") == "rgb(100, 112, 104)"
+    assert page.evaluate(tick, "trend-chart") == "rgb(93, 105, 97)"
     light_grid = page.evaluate("Chart.getChart('trend-chart').options.scales.y.grid.color")
 
     page.emulate_media(color_scheme="dark")
@@ -641,7 +641,7 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
     # Each colour's relative luminance, 0 to 255. Chrome reports a plain
     # colour as rgb() and a color-mix() as color(srgb r g b) with 0 to 1
     # channels; both are parsed here.
-    styles = """els => {
+    styles = """() => {
       const luminance = colour => {
         const srgb = colour.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+)/);
         const [r, g, b] = srgb
@@ -649,7 +649,7 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
           : colour.match(/[\\d.]+/g).slice(0, 3).map(Number);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      return els.map(el => {
+      return [...document.querySelectorAll(".flight-tag")].map(el => {
         const style = getComputedStyle(el);
         return [el.className, luminance(style.backgroundColor), luminance(style.color),
                 style.boxShadow];
@@ -658,14 +658,16 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
 
     page.emulate_media(color_scheme="light")
     page = open_passport()
-    light = page.locator(".flight-tag").evaluate_all(styles)
+    light = page.evaluate(styles)
+    # The scheme change redraws the page and replaces every tag, and a tag read
+    # after it is detached reports no colour at all. So mark the light tags,
+    # wait until the redraw has replaced them, and read the new ones in one step.
+    page.evaluate(
+        "() => document.querySelectorAll('.flight-tag').forEach(el => { el.dataset.light = '' })"
+    )
     page.emulate_media(color_scheme="dark")
-    # The scheme change redraws the page, cards and their tags included, in
-    # a task of its own. Read the tags only once that redraw has replaced
-    # them, or a detached tag reports no colour at all.
-    page.wait_for_function("() => matchMedia('(prefers-color-scheme: dark)').matches")
-    page.evaluate("() => new Promise(r => setTimeout(() => requestAnimationFrame(r)))")
-    dark = page.locator(".flight-tag").evaluate_all(styles)
+    page.wait_for_function("() => !document.querySelector('.flight-tag[data-light]')")
+    dark = page.evaluate(styles)
 
     assert {name for name, *_ in light} >= {
         "flight-tag cabin-business",
@@ -679,6 +681,43 @@ def test_flight_tags_have_a_dark_scheme_of_their_own(open_passport, page):
         # Dark ink on a light fill becomes light ink on a dark one.
         assert light_fill > 180 > light_ink, (name, light_fill, light_ink)
         assert fill < 90 < ink, (name, fill, ink)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_every_cabin_badge_letter_meets_aa_contrast(open_passport, page, scheme):
+    """White letters fell to 2.19:1 on the lighter blues (#160). axe skips
+    text of one character, so each badge is measured here."""
+    page.emulate_media(color_scheme=scheme)
+    cabins = ["economy", "premium_economy", "business", "first", "private"]
+    page = open_passport(
+        [
+            row(
+                flight_date=f"2026-03-{day:02}",
+                origin="LHR",
+                destination="JFK",
+                cabin_class_known=cabin,
+                emissions_kg_actual=str(day * 100),
+            )
+            for day, cabin in enumerate(cabins, start=1)
+        ]
+    )
+    badges = page.locator(".category-icon:not(.reason-icon)").evaluate_all(
+        """els => els.map(el => {
+          const luminance = colour => {
+            const [r, g, b] = colour.match(/[\\d.]+/g).slice(0, 3).map(Number).map(channel => {
+              const c = channel / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const style = getComputedStyle(el);
+          const [dark, light] = [style.color, style.backgroundColor].map(luminance)
+            .sort((a, b) => a - b);
+          return [el.textContent, (light + 0.05) / (dark + 0.05)];
+        })"""
+    )
+    assert {letter for letter, _ in badges} == {"E", "E+", "B", "F", "VIP"}
+    assert [badge for badge in badges if badge[1] < 4.5] == []
 
 
 # -- incomplete data ----------------------------------------------------------
