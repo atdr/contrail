@@ -4,7 +4,7 @@
 Passport.aggregate = (() => {
   "use strict";
 
-  const { visualCategory, monthOf, weekdayOf, MONTHS, WEEKDAYS, UNKNOWN, unknownLast } =
+  const { byCategory, visualCategory, monthOf, weekdayOf, MONTHS, WEEKDAYS, UNKNOWN, unknownLast } =
     Passport.format;
 
   const sum = (rows, field) => rows.reduce((total, row) => total + (row[field] || 0), 0);
@@ -99,21 +99,19 @@ Passport.aggregate = (() => {
   // One label per flight, "Unknown" where it has none.
   const rankAll = (rows, labeler) => aggregateBy(rows, (row) => [labeler(row) || UNKNOWN]);
 
-  // [label, kg] pairs, heaviest first.
-  const groupAll = (rows, labeler) =>
-    rankAll(rows, labeler).map((entry) => [entry.label, entry.total]);
-
-  function breakdownCategories(rows, breakdown) {
-    if (breakdown === "total") return ["Total"];
+  // [category, kg] pairs for the cabins or reasons of `rows`, in the order
+  // charts stack them.
+  function categoryTotals(rows, kind) {
     const totals = new Map();
     withEmissions(rows).forEach((row) => {
-      const category = visualCategory(row, breakdown);
+      const category = visualCategory(row, kind);
       totals.set(category, (totals.get(category) || 0) + row.kg);
     });
-    return [...totals.entries()]
-      .sort((a, b) => unknownLast(a[0], b[0]) || b[1] - a[1])
-      .map(([label]) => label);
+    return [...totals.entries()].sort(byCategory(kind));
   }
+
+  const breakdownCategories = (rows, breakdown) =>
+    breakdown === "total" ? ["Total"] : categoryTotals(rows, breakdown).map(([label]) => label);
 
   function rankingMetricValue(entry, metric) {
     if (entry.metrics) return metricValue(entry.metrics, metric);
@@ -146,7 +144,7 @@ Passport.aggregate = (() => {
   };
 
   // Completed CO2e by month or weekday, split by category: the labels in
-  // chart order, the categories heaviest first, a Map of label to a Map of
+  // chart order, the categories in stacking order, a Map of label to a Map of
   // category to kg, and each label's total.
   function patternBuckets(rows, pattern, breakdown) {
     const validDates = pricedCompleted(rows).filter((flight) => flight.date);
@@ -271,7 +269,7 @@ Passport.aggregate = (() => {
     metricRows,
     aggregateBy,
     rankAll,
-    groupAll,
+    categoryTotals,
     breakdownCategories,
     rankingMetricValue,
     rankingCategoryValue,

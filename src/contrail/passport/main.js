@@ -20,7 +20,6 @@
     countryFlag,
     routeName,
     flightTags,
-    visualCategory,
   } = Passport.format;
   const {
     QUALITY,
@@ -33,7 +32,7 @@
     metricRows,
     aggregateBy,
     rankAll,
-    groupAll,
+    categoryTotals,
     breakdownCategories,
     rankForMetric,
     patternBuckets,
@@ -422,23 +421,16 @@
 
   function renderRankings(rows) {
     if (showEmpty(sectionOf("drivers-heading"), noneEstimated(rows))) return;
-    charts.composition(
-      "cabins",
-      groupAll(rows, (row) => visualCategory(row, "cabin")),
-      "cabin",
-    );
+    const priced = pricedCompleted(rows);
+    charts.composition("cabins", categoryTotals(priced, "cabin"), "cabin");
     const carrierNames = new Map(
       rows.filter((row) => row.carrierName).map((row) => [row.carrier, row.carrierName]),
     );
-    charts.composition(
-      "reasons",
-      groupAll(rows, (row) => row.reason),
-      "reason",
-    );
+    charts.composition("reasons", categoryTotals(priced, "reason"), "reason");
     charts.legend(
       "driver-legend",
       state.driverBreakdown,
-      breakdownCategories(pricedCompleted(rows), state.driverBreakdown),
+      breakdownCategories(priced, state.driverBreakdown),
     );
     // Each ranking groups by the value its panel filter matches, then names
     // the entry for display.
