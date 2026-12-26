@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.13.0](https://github.com/atdr/contrail/compare/v0.12.0...v0.13.0) (2026-12-26)
+
+
+### Features
+
+* **passport:** make cabin colours easier to tell apart and stack them in class order ([#185](https://github.com/atdr/contrail/issues/185)) ([3476205](https://github.com/atdr/contrail/commit/3476205f265e1133ee84a558cfee8f87a995deda))
+
+
+### Bug Fixes
+
+* **passport:** enlarge touch targets, honour reduced motion and fix a nested landmark ([#187](https://github.com/atdr/contrail/issues/187)) ([45931a6](https://github.com/atdr/contrail/commit/45931a61e3cd88572bef6b2f4da661f6cc29b3b3))
+* **passport:** keep the airport column inside its card and values on one line ([#186](https://github.com/atdr/contrail/issues/186)) ([47cb704](https://github.com/atdr/contrail/commit/47cb704f84adc964f2c0202fe5fa51bcf19ffa40))
+* **passport:** raise muted text and cabin badges to WCAG AA contrast ([#184](https://github.com/atdr/contrail/issues/184)) ([a0c8c1c](https://github.com/atdr/contrail/commit/a0c8c1c3b79829703ded501e41565e6e5f763853))
+
+
+### Documentation
+
+* promise that 1.x reads logs from before 0.1.0 ([#183](https://github.com/atdr/contrail/issues/183)) ([dfd16be](https://github.com/atdr/contrail/commit/dfd16be69f1158286891ecfbc9631857d6586cc7))
+
 ## [0.12.0](https://github.com/atdr/contrail/compare/v0.11.0...v0.12.0) (2026-12-23)
 
 
