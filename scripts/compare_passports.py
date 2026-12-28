@@ -6,9 +6,9 @@ small synthetic one cannot stand in for:
 
     ./venv/bin/python scripts/compare_passports.py main HEAD --csv-path LOG.csv
 
-It writes both pages, their printouts, phone and desktop screenshots, and
-``differences.txt`` to a new temporary folder, then opens the pages and the
-printouts. For each page it also reports script errors, network requests,
+It writes both pages, their printouts, phone and desktop screenshots,
+``differences.txt`` and ``faults.txt`` to a new temporary folder, then opens
+the pages and the printouts. For each page it also reports script errors, network requests,
 sideways scrolling, and whether printing leaves the screen as it was.
 
 The figures are read in every reporting period, under every combination of
@@ -92,6 +92,13 @@ DRAWN = """() => [
   document.documentElement.scrollWidth, document.documentElement.scrollHeight,
   ...[...document.querySelectorAll("canvas")].map((canvas) => canvas.toDataURL()),
   document.getElementById("route-map")?.outerHTML,
+  ...[...document.querySelectorAll("main *:not(svg *)")].map((element) => {
+    const { color, backgroundColor, visibility } = getComputedStyle(element);
+    const { width, height } = element.getBoundingClientRect();
+    const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+    return [own.map((node) => node.data).join(""), color, backgroundColor, visibility,
+      Math.round(width), Math.round(height)].join("|");
+  }),
 ]"""
 
 SIDEWAYS = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -121,7 +128,12 @@ def build(sha: str, title: str, csv_path: Path, output: Path) -> None:
         run = "import sys; from contrail.cli import main; sys.exit(main())"
         command = [sys.executable, "-c", run]
         command += ["passport", "--csv-path", str(csv_path), "--output", str(output)]
-        env = {**os.environ, "PYTHONPATH": str(Path(folder, "src"))}
+        # The format is pinned, or a caller who publishes a site gets no page.
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(Path(folder, "src")),
+            "PASSPORT_FORMAT": "standalone",
+        }
         done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
     if done.returncode or not output.is_file():
         raise SystemExit(f"error: could not build the Passport at {sha}\n{done.stderr.strip()}")
@@ -272,12 +284,15 @@ def main() -> int:
         raise SystemExit("error: needs the browser extra: pip install -e '.[browser]'")
     if not args.csv_path.is_file():
         raise SystemExit(f"error: no log at {args.csv_path}")
-    folder = args.output_dir.resolve() if args.output_dir else None
-    if folder and folder.is_relative_to(ROOT):
-        raise SystemExit("error: --output-dir is inside this public repo; choose another folder")
+    # The temporary folder too: TMPDIR can point anywhere.
+    folder = (args.output_dir or Path(tempfile.gettempdir())).resolve()
+    if folder.is_relative_to(ROOT):
+        raise SystemExit(f"error: {folder} is inside this public repo; choose another --output-dir")
     commits = {"old": resolve(args.old), "new": resolve(args.new)}
-    folder = folder or Path(tempfile.mkdtemp(prefix="passports-")).resolve()
-    folder.mkdir(parents=True, exist_ok=True)
+    if args.output_dir:
+        folder.mkdir(parents=True, exist_ok=True)
+    else:
+        folder = Path(tempfile.mkdtemp(prefix="passports-", dir=folder))
 
     for name, sha in commits.items():
         title = f"{name.upper()} {sha[:7]}"
@@ -293,8 +308,11 @@ def main() -> int:
         faults = {name: inspection.result() for name, inspection in inspections.items()}
         print(f"figures: {figures.result()}")
 
+    # An error or a URL can quote a flight, so the words go to a file.
+    lines = [f"{name}: {fault}\n" for name, found in faults.items() for fault in found]
+    (folder / "faults.txt").write_text("".join(lines) or "No faults.\n", encoding="utf-8")
     for name, found in faults.items():
-        print(f"{name}: {'; '.join(found) or 'no faults'}")
+        print(f"{name}: {f'{len(found)} fault(s), see faults.txt' if found else 'no faults'}")
     print(f"results: {folder} (holds your flight history: keep it private)")
     if not args.no_open:
         for result in ("old.html", "new.html", "old-light-A4.pdf", "new-light-A4.pdf"):

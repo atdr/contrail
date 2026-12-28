@@ -58,8 +58,9 @@ and compare them:
 It takes any commit, branch or tag in your clone, and needs no checkout. It
 reads the figures in every reporting period, under every measure and breakdown,
 and lists the ones that differ in `differences.txt`. It also prints both pages,
-takes screenshots, reports faults such as script errors and sideways scrolling,
-and opens the two pages and their A4 printouts. Add `--no-open` to skip that.
+takes screenshots, and opens the two pages and their A4 printouts (`--no-open`
+skips that). Faults, such as script errors and sideways scrolling, are listed in
+`faults.txt`.
 
 The results hold the flight history in the log. They go to a temporary folder,
 never into this repo, and the terminal shows only counts. Keep figures from a

@@ -114,7 +114,8 @@ def test_an_unknown_ref_is_explained(ref):
 
 
 def test_build_runs_the_code_at_the_commit_and_names_the_page(tmp_path, log, monkeypatch):
-    """The commit's own code is run, not the copy this venv has installed."""
+    """The commit's own code is run, not the copy this venv has installed, and
+    a caller who publishes a site still gets a standalone page."""
     ran = {}
     real = script.subprocess.run
 
@@ -126,6 +127,7 @@ def test_build_runs_the_code_at_the_commit_and_names_the_page(tmp_path, log, mon
         return real(command, **options)
 
     monkeypatch.setattr(script.subprocess, "run", run)
+    monkeypatch.setenv("PASSPORT_FORMAT", "site")
     output = tmp_path / "old.html"
     script.build(script.resolve("HEAD"), "OLD abc1234", log, output)
 
@@ -296,20 +298,27 @@ def test_results_go_to_a_new_temporary_folder_and_are_opened(run, tmp_path, monk
 
 
 def test_a_fault_in_the_newer_page_fails_the_command(run, tmp_path, capsys):
+    """Its words go to a file: an error can quote a flight."""
     status, opened = run(
-        "--no-open", "--output-dir", str(tmp_path / "a" / "b"), faults=["page error: boom"]
+        "--no-open", "--output-dir", str(tmp_path / "a" / "b"), faults=["page error: SECRET"]
     )
+    out = capsys.readouterr().out
     assert status == 1
-    assert "new: page error: boom" in capsys.readouterr().out
+    assert "new: 1 fault(s), see faults.txt" in out and "SECRET" not in out
+    assert (tmp_path / "a" / "b" / "faults.txt").read_text() == "new: page error: SECRET\n"
     assert (tmp_path / "a" / "b" / "new.html").read_text().startswith("NEW ")
     assert opened == []
 
 
-def test_it_refuses_to_write_a_real_log_into_this_repo(run):
+def test_it_refuses_to_write_a_real_log_into_this_repo(run, monkeypatch):
+    """Whether asked to, or because the temporary folder is in here."""
     folder = script.ROOT / "passport-comparison"
     with pytest.raises(SystemExit, match="inside this public repo"):
         run("--output-dir", str(folder))
-    assert not folder.exists()
+    monkeypatch.setattr(script.tempfile, "tempdir", str(script.ROOT))
+    with pytest.raises(SystemExit, match="inside this public repo"):
+        run()
+    assert not folder.exists() and not list(script.ROOT.glob("passports-*"))
 
 
 def test_a_missing_log_or_browser_extra_is_explained(run, tmp_path, monkeypatch):
