@@ -181,8 +181,9 @@ never a patch-only one.** It runs on two occasions:
   appears straight away.
 - **Auto-merge merges the pin bump.** GitHub starts no workflows for a merge its
   own bot makes with `GITHUB_TOKEN`, so the next daily run adds the tag, or
-  someone starts `tag-pin.yml` by hand. The tag then goes on the latest commit
-  on `main`, which can be later than the bump but pins the same version.
+  someone starts `tag-pin.yml` by hand. That run tags the latest commit on
+  `main` with the version pinned there, so if two bumps merge before it, only
+  the newer version is tagged.
 
 That split is reliable because of how contrail is released:
 `release-please-config.json` sets `bump-minor-pre-major: true` and
