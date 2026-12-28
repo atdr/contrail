@@ -3143,6 +3143,15 @@ def test_a_redraw_keeps_the_keyboard_s_entry_and_drops_a_stale_tooltip(open_pass
     expect(page.locator("#before")).to_have_count(0)
     expect(page.locator("#routes .ranking-row").nth(1)).to_be_focused()
 
+    # The same with the entry's panel open: closing it finds the new row.
+    page.keyboard.press("Enter")
+    expect(page.locator("#flight-panel")).to_be_visible()
+    page.locator("#routes").evaluate("list => { list.firstElementChild.id = 'before'; }")
+    page.emulate_media(color_scheme="light")
+    expect(page.locator("#before")).to_have_count(0)
+    close_panel(page)
+    expect(page.locator("#routes .ranking-row").nth(1)).to_be_focused()
+
     page.locator("#routes .ranking-row").nth(1).blur()
     page.locator("#routes .ranking-row").first.hover()
     assert tooltip_lines(page)[0] == "JFK ↔ LHR"
