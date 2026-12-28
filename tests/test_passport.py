@@ -294,6 +294,46 @@ def test_the_generated_time_is_stated_in_utc():
     assert build_data([], auckland)["meta"]["generatedAt"] == "2026-08-14T12:30:00+00:00"
 
 
+def light_values(value: str) -> str:
+    """A CSS value with every light-dark() replaced by its first argument."""
+    while "light-dark(" in value:
+        start = value.index("light-dark(")
+        depth, comma = 0, None
+        for end in range(start + len("light-dark"), len(value)):
+            depth += {"(": 1, ")": -1}.get(value[end], 0)
+            if depth == 1 and value[end] == "," and comma is None:
+                comma = end
+            if depth == 0:
+                break
+        first = value[start + len("light-dark(") : comma].strip()
+        value = value[:start] + first + value[end + 1 :]
+    return value
+
+
+def test_the_fallback_without_light_dark_matches_the_light_theme():
+    """The @supports block repeats each light value, which nothing in CSS keeps
+    in step with the light-dark() it copies."""
+    css = files("contrail.passport").joinpath("passport.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+
+    def declarations(body):
+        pairs = (line.split(":", 1) for line in body.split(";") if line.strip())
+        return {name.strip(): " ".join(value.split()) for name, value in pairs}
+
+    root = declarations(re.search(r"^:root \{(.*?)^\}", css, re.M | re.DOTALL)[1])
+    fallback = re.search(
+        r"^@supports not \(color: light-dark\(#000, #fff\)\) \{\s*"
+        r":root \{([^{}]*)\}\s*^\}",
+        css,
+        re.M,
+    )
+    assert declarations(fallback[1]) == {"color-scheme": "light"} | {
+        name: light_values(value)
+        for name, value in root.items()
+        if name.startswith("--") and "light-dark(" in value
+    }
+
+
 def test_the_embedded_data_is_what_build_data_produced(tmp_path):
     output = render([row()], tmp_path / "passport.html", NOW)
     assert payload(output.read_text(encoding="utf-8")) == build_data([row()], NOW)
