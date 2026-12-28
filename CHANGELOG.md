@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/atdr/contrail/compare/v0.13.0...v0.14.0) (2026-12-28)
+
+
+### Features
+
+* **passport:** name airlines that share an IATA code, from Flighty's ICAO code ([#197](https://github.com/atdr/contrail/issues/197)) ([ea547aa](https://github.com/atdr/contrail/commit/ea547aa689ce572f8fa3386ae92f6be3cf423ce2))
+
+
+### Bug Fixes
+
+* **flighty:** store the IATA airline code on rows that cannot be parsed ([#195](https://github.com/atdr/contrail/issues/195)) ([0b0a2d7](https://github.com/atdr/contrail/commit/0b0a2d729531aebe1feb911e1269b578fe1670dd))
+* **passport:** name airlines whose name was blanked in the bundled table ([#192](https://github.com/atdr/contrail/issues/192)) ([3917fd2](https://github.com/atdr/contrail/commit/3917fd2871c3fddf77b9456986e4ee683f778f38))
+
 ## [0.13.0](https://github.com/atdr/contrail/compare/v0.12.0...v0.13.0) (2026-12-27)
 
 
