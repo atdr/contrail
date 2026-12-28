@@ -1230,6 +1230,28 @@ def test_an_airline_is_named_only_where_its_flights_agree(open_passport, page):
     panel_says(page, "LX", "2 flights")
 
 
+def test_a_flight_whose_airline_is_not_known_is_not_given_another_s_name(open_passport):
+    """The data holds one name for a code, here QF's from its Flighty row. A
+    flight that states it has none must not take it: QF is several airlines."""
+    page = open_passport(
+        [
+            row(
+                flight_date=day,
+                origin="LHR",
+                destination="JFK",
+                carrier_code="QF",
+                carrier_icao_code=icao,
+            )
+            for day, icao in (("2026-01-01", "QFA"), ("2026-02-01", ""))
+        ]
+    )
+    page.locator("#flight-count").click()
+    for index, operator in enumerate(("QF", "Qantas Airways (QF)")):  # newest first
+        page.locator(".flight-toggle").nth(index).click()
+        fact = page.locator(".flight-facts > div", has_text="Operated by").nth(index)
+        expect(fact).to_have_text(f"Operated by{operator}")
+
+
 def test_a_see_all_row_opens_its_flights_and_escape_returns_to_it(open_passport):
     """The dialog's rows are buttons, the keyboard's way into a ranking that
     is otherwise drawn on a canvas. The panel opens over the dialog, and
