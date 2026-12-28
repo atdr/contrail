@@ -69,17 +69,9 @@ Passport.map = (() => {
 
   // The charts' tooltip, hidden from assistive technology as theirs is:
   // each airport carries its figures in its accessible name.
-  // `tipShown` says whether the map put it up, so a tap elsewhere takes down
-  // the map's tooltip and never a chart's.
-  let tipShown = false;
-  function showTooltip(content, x, y) {
-    Passport.charts.showTooltipAt(content, x, y);
-    tipShown = true;
-  }
-  function hideTooltip() {
-    if (tipShown) Passport.charts.hideTooltip();
-    tipShown = false;
-  }
+  // The map is its owner here, so it takes down its own and never a bar's.
+  const showTooltip = (content, x, y) => Passport.charts.showTooltipAt(content, x, y, svg);
+  const hideTooltip = () => Passport.charts.hideTooltip(svg);
 
   // `onList(iata)` is asked to list the routes See all stands for: those
   // of the airport in focus, or every route on the map for null.
@@ -121,9 +113,6 @@ Passport.map = (() => {
     svg.addEventListener("focusout", () => {
       setHover(null);
       hideTooltip();
-    });
-    document.addEventListener("pointerdown", (event) => {
-      if (!svg.contains(event.target)) hideTooltip();
     });
     $("map-reset").addEventListener("click", reset);
     $("map-list").addEventListener("click", () => listRoutes(focused));

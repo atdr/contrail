@@ -70,30 +70,33 @@ Passport.charts = (() => {
 
   const charts = new Map();
 
-  // One HTML tooltip for every chart and the map, styled by the stylesheet
-  // in place of Chart.js's own canvas box: a black 12px panel that
-  // matched nothing else on the page. Each chart says what to show with a
+  // One HTML tooltip for every chart and the map, styled by the
+  // stylesheet in place of Chart.js's own canvas box: a black 12px panel
+  // that matched nothing else on the page. Each chart says what to show with a
   // `build(items)` that returns tooltipContent()'s input, or null for none.
   const tip = document.createElement("div");
   tip.className = "chart-tooltip";
   // Hidden from assistive technology: each canvas carries the same figures
-  // in its aria-label (rankingTooltip's details included), and a live region
-  // would read every hover.
+  // in its aria-label (rankingTooltip's details included), and a live region would read every
+  // hover.
   tip.setAttribute("aria-hidden", "true");
   tip.hidden = true;
   document.body.append(tip);
-  let tipChart = null;
+  // What the tooltip describes: a Chart, or the element that asked for it. As
+  // there is one tooltip, showing it for one owner takes it from the last.
+  let tipOwner = null;
+  const ownerElement = () => tipOwner?.canvas ?? tipOwner;
 
-  function hideTooltip() {
-    if (tip.hidden) return;
+  // Hides the tooltip, or with an `owner`, only one that is still theirs.
+  function hideTooltip(owner = tipOwner) {
+    if (tip.hidden || owner !== tipOwner) return;
     tip.hidden = true;
-    const chart = tipChart;
-    tipChart = null;
-    // Clear the chart's own active state too, or hovering the same bar
+    tipOwner = null;
+    // Clear a chart's own active state too, or hovering the same bar
     // again would change nothing and never bring the tooltip back.
-    if (chart?.canvas?.isConnected) {
-      chart.tooltip.setActiveElements([], { x: 0, y: 0 });
-      chart.update("none");
+    if (owner?.canvas?.isConnected) {
+      owner.tooltip.setActiveElements([], { x: 0, y: 0 });
+      owner.update("none");
     }
   }
 
@@ -121,11 +124,13 @@ Passport.charts = (() => {
   }
 
   // The same tooltip for something drawn outside Chart.js, the map: the
-  // content tooltipContent() takes, at a point in the viewport.
-  function showTooltipAt(content, x, y) {
+  // content tooltipContent() takes, at a point in the viewport, for the element
+  // `owner`.
+  function showTooltipAt(content, x, y, owner) {
     hideTooltip();
     tip.replaceChildren(tooltipContent(content));
     tip.hidden = false;
+    tipOwner = owner;
     placeAt(x, y);
   }
 
@@ -162,12 +167,12 @@ Passport.charts = (() => {
         const content =
           tooltip.opacity && tooltip.dataPoints?.length ? build(tooltip.dataPoints) : null;
         if (!content) {
-          if (tipChart === chart) hideTooltip();
+          hideTooltip(chart);
           return;
         }
         tip.replaceChildren(tooltipContent(content));
         tip.hidden = false;
-        tipChart = chart;
+        tipOwner = chart;
         placeTooltip(chart, tooltip);
       },
     };
@@ -175,12 +180,12 @@ Passport.charts = (() => {
 
   // A tooltip belongs to where the pointer is: scrolling moves the bar out
   // from under it, and a tap elsewhere on a touch screen means done.
-  document.addEventListener("scroll", hideTooltip, { capture: true, passive: true });
-  window.addEventListener("resize", hideTooltip);
+  document.addEventListener("scroll", () => hideTooltip(), { capture: true, passive: true });
+  window.addEventListener("resize", () => hideTooltip());
   document.addEventListener("pointerdown", (event) => {
-    if (tipChart && event.target !== tipChart.canvas) hideTooltip();
+    if (!ownerElement()?.contains(event.target)) hideTooltip();
   });
-  document.addEventListener("pointerleave", hideTooltip);
+  document.addEventListener("pointerleave", () => hideTooltip());
 
   // What a click on a chart opens: main.js hands in its panel opener, which
   // takes a filter key and the element to return focus to.
