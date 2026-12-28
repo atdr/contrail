@@ -30,7 +30,12 @@ class FakePage:
     """A page that answers each script by name, and records what was done to it."""
 
     def __init__(self, answers=None):
-        self.answers = {script.DRAWN: ["same"], script.SIDEWAYS: 0, **(answers or {})}
+        self.answers = {
+            script.READY: True,
+            script.DRAWN: ["same"],
+            script.SIDEWAYS: 0,
+            **(answers or {}),
+        }
         self.handlers = {}
         self.routes = []
         self.waits = 0
@@ -51,9 +56,6 @@ class FakePage:
 
     def goto(self, url, wait_until):
         self.url = url
-
-    def locator(self, selector):
-        return MagicMock()
 
     def screenshot(self, full_page, path):
         path.write_bytes(b"png")
@@ -138,9 +140,13 @@ def test_build_runs_the_code_at_the_commit_and_names_the_page(tmp_path, log, mon
     assert not ran["source"].exists(), "the extracted code is cleaned up"
 
 
-def test_a_build_that_fails_stops_with_its_own_message(tmp_path):
-    with pytest.raises(SystemExit, match="could not build the Passport at"):
+def test_a_build_that_fails_says_where_its_message_is(tmp_path):
+    """The message itself can quote a flight, so it is not printed."""
+    with pytest.raises(SystemExit, match="could not build the Passport at") as stopped:
         script.build(script.resolve("HEAD"), "OLD", tmp_path / "missing.csv", tmp_path / "old.html")
+    reason = tmp_path / "old.build.txt"
+    assert str(stopped.value).endswith(f"see {reason}")
+    assert reason.read_text(encoding="utf-8").strip()
 
 
 # -- comparing ----------------------------------------------------------------
@@ -165,7 +171,8 @@ def test_controls_with_the_same_values_move_together():
 def comparison(tmp_path, old, new):
     controls = {"year": ["2023", "2024", "2025", "2026"]}
     pages = [FakePage({script.CONTROLS: controls, script.READ: read}) for read in (old, new)]
-    summary = script.compare(browser_with(*pages), tmp_path)
+    summary, faults = script.compare(browser_with(*pages), tmp_path)
+    assert faults == {"old": [], "new": []}
     return summary, (tmp_path / "differences.txt").read_text(encoding="utf-8")
 
 
@@ -186,6 +193,34 @@ def test_differences_are_written_down_and_only_counted_on_the_terminal(tmp_path)
     assert "#flight-count: differs in 1 of 4 views" in report
     assert "[year=2025]\n    old: 3\n    new: 4" in report
     assert report.count("old: SECRET\n    new: (not shown)") == script.EXAMPLES
+
+
+def test_an_error_in_a_view_other_than_the_first_is_a_fault(tmp_path):
+    new = FakePage({script.CONTROLS: {"year": ["all", "2025"]}})
+
+    def read(settings):
+        if settings == [("year", "2025")]:
+            new.emit("pageerror", "boom")
+        return {}
+
+    new.answers[script.READ] = read
+    old = FakePage({script.CONTROLS: {"year": ["all", "2025"]}, script.READ: {}})
+    _, faults = script.compare(browser_with(old, new), tmp_path)
+    assert faults == {"old": [], "new": ["page error: boom"]}
+
+
+def test_a_page_that_never_draws_is_a_fault_and_not_a_crash(tmp_path):
+    broken = [FakePage({script.READY: False}) for _ in range(2)]
+    assert script.inspect(browser_with(broken[0]), "new", tmp_path) == ["the page did not draw"]
+    summary, faults = script.compare(browser_with(FakePage(), broken[1]), tmp_path)
+    assert summary == "not compared, because a page did not draw"
+    assert faults == {"old": [], "new": ["the page did not draw"]}
+    assert "not compared" in (tmp_path / "differences.txt").read_text(encoding="utf-8")
+
+
+def test_a_phone_page_that_never_draws_is_a_fault(tmp_path):
+    pages = [FakePage(), FakePage(), FakePage({script.READY: False})]
+    assert script.inspect(browser_with(*pages), "new", tmp_path) == ["the page did not draw"]
 
 
 # -- inspecting ---------------------------------------------------------------
@@ -270,7 +305,9 @@ def run(monkeypatch, log):
     def run_(*args, faults=(), csv_path=log):
         def with_browser(channel, job, *rest):
             if job is script.compare:
-                return "10 readings in 2 views, 0 differ"
+                return "10 readings in 2 views, 0 differ", {"old": [], "new": list(faults)}
+            if not (faults and rest[0] == "new"):
+                (rest[1] / f"{rest[0]}-light-A4.pdf").write_bytes(TWO_PAGE_PDF)
             return list(faults) if rest[0] == "new" else []
 
         monkeypatch.setattr(script, "with_browser", with_browser)
@@ -308,6 +345,11 @@ def test_a_fault_in_the_newer_page_fails_the_command(run, tmp_path, capsys):
     assert (tmp_path / "a" / "b" / "faults.txt").read_text() == "new: page error: SECRET\n"
     assert (tmp_path / "a" / "b" / "new.html").read_text().startswith("NEW ")
     assert opened == []
+
+
+def test_a_page_with_no_printout_still_opens_the_rest(run, tmp_path):
+    _, opened = run("--output-dir", str(tmp_path / "out"), faults=["the page did not draw"])
+    assert [url.rsplit("/", 1)[1] for url in opened] == ["old.html", "new.html", "old-light-A4.pdf"]
 
 
 def test_it_refuses_to_write_a_real_log_into_this_repo(run, monkeypatch):

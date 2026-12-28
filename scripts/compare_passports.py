@@ -94,12 +94,14 @@ DRAWN = """() => [
   document.getElementById("route-map")?.outerHTML,
   ...[...document.querySelectorAll("main *:not(svg *)")].map((element) => {
     const { color, backgroundColor, visibility } = getComputedStyle(element);
-    const { width, height } = element.getBoundingClientRect();
+    const { x, y, width, height } = element.getBoundingClientRect();
     const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
     return [own.map((node) => node.data).join(""), color, backgroundColor, visibility,
-      Math.round(width), Math.round(height)].join("|");
+      ...[x + scrollX, y + scrollY, width, height].map(Math.round)].join("|");
   }),
 ]"""
+
+READY = "() => Boolean(document.getElementById('hero-value')?.textContent.trim())"
 
 SIDEWAYS = "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
 
@@ -136,7 +138,10 @@ def build(sha: str, title: str, csv_path: Path, output: Path) -> None:
         }
         done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
     if done.returncode or not output.is_file():
-        raise SystemExit(f"error: could not build the Passport at {sha}\n{done.stderr.strip()}")
+        # Not printed: like a fault in the page, it can quote a flight.
+        reason = output.with_suffix(".build.txt")
+        reason.write_text(done.stderr, encoding="utf-8")
+        raise SystemExit(f"error: could not build the Passport at {sha}; see {reason}")
     # Named in the tab and on the printout, so the two cannot be mixed up.
     page = output.read_text(encoding="utf-8")
     output.write_text(page.replace("<title>", f"<title>{title}: ", 1), encoding="utf-8")
@@ -158,10 +163,16 @@ def states(old: dict[str, list[str]], new: dict[str, list[str]]) -> list[list[tu
     return [list(itertools.chain(*choice)) for choice in itertools.product(*choices)]
 
 
-def compare(browser, folder: Path) -> str:
-    """Write each element that reads differently, and return a one-line count."""
+def compare(browser, folder: Path) -> tuple[str, dict[str, list[str]]]:
+    """Write each element that reads differently. Return a one-line count, and
+    each page's faults: a view other than the first can have its own."""
+    faults: dict[str, list[str]] = {"old": [], "new": []}
     context = browser.new_context(viewport=DESKTOP, reduced_motion="reduce")
-    old, new = (open_page(context, folder / f"{name}.html", []) for name in ("old", "new"))
+    old, new = (open_page(context, folder / f"{name}.html", faults[name]) for name in faults)
+    if not (old and new):
+        summary = "not compared, because a page did not draw"
+        (folder / "differences.txt").write_text(f"{summary}\n", encoding="utf-8")
+        return summary, faults
     found: dict[str, list[str]] = {}
     combinations = states(old.evaluate(CONTROLS), new.evaluate(CONTROLS))
     readings = 0
@@ -183,10 +194,11 @@ def compare(browser, folder: Path) -> str:
         "\n".join(lines) or "No differences.\n", encoding="utf-8"
     )
     names = f": {', '.join(f'#{key}' for key in found)}" if found else ""
-    return (
+    summary = (
         f"{readings} readings in {len(combinations)} views, "
         f"{sum(map(len, found.values()))} differ{names}"
     )
+    return summary, faults
 
 
 def with_browser(channel: str, job, *args):
@@ -221,6 +233,8 @@ def inspect(browser, name: str, folder: Path) -> list[str]:
             viewport=DESKTOP, color_scheme=scheme, reduced_motion="reduce"
         )
         page = open_page(context, folder / f"{name}.html", faults)
+        if not page:
+            return list(dict.fromkeys(faults))
         page.screenshot(full_page=True, path=folder / f"{name}-{scheme}.png")
         before = page.evaluate(DRAWN)
         for paper in PAPER:
@@ -238,15 +252,17 @@ def inspect(browser, name: str, folder: Path) -> list[str]:
     context = browser.new_context(
         viewport=PHONE, device_scale_factor=2, is_mobile=True, has_touch=True
     )
-    page = open_page(context, folder / f"{name}.html", faults)
-    page.screenshot(full_page=True, path=folder / f"{name}-phone.png")
+    if page := open_page(context, folder / f"{name}.html", faults):
+        page.screenshot(full_page=True, path=folder / f"{name}-phone.png")
     context.close()
     print(f"{name}: printed pages: {', '.join(pages)}")
     return list(dict.fromkeys(faults))
 
 
 def open_page(context, path: Path, faults: list[str]):
-    """Open a page with the network cut off, noting errors and requests."""
+    """Open a page with the network cut off, noting errors and requests.
+
+    Returns None, and notes that too, for a page that never draws."""
     page = context.new_page()
     page.route("http*://**", lambda route: route.abort())
     page.on("pageerror", lambda error: faults.append(f"page error: {error}"))
@@ -261,8 +277,10 @@ def open_page(context, path: Path, faults: list[str]):
         ),
     )
     page.goto(path.as_uri(), wait_until="networkidle")
-    page.locator("#hero-value").filter(has_text=re.compile(r"\S")).wait_for()
-    return page
+    if settles(page, lambda: page.evaluate(READY)):
+        return page
+    faults.append("the page did not draw")
+    return None
 
 
 def parse_args() -> argparse.Namespace:
@@ -306,7 +324,9 @@ def main() -> int:
         }
         figures = pool.submit(with_browser, args.channel, compare, folder)
         faults = {name: inspection.result() for name, inspection in inspections.items()}
-        print(f"figures: {figures.result()}")
+        summary, more = figures.result()
+    faults = {name: list(dict.fromkeys(faults[name] + more[name])) for name in commits}
+    print(f"figures: {summary}")
 
     # An error or a URL can quote a flight, so the words go to a file.
     lines = [f"{name}: {fault}\n" for name, found in faults.items() for fault in found]
@@ -316,7 +336,8 @@ def main() -> int:
     print(f"results: {folder} (holds your flight history: keep it private)")
     if not args.no_open:
         for result in ("old.html", "new.html", "old-light-A4.pdf", "new-light-A4.pdf"):
-            webbrowser.open((folder / result).as_uri())
+            if (folder / result).is_file():
+                webbrowser.open((folder / result).as_uri())
     return 1 if faults["new"] else 0
 
 
