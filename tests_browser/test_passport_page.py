@@ -3183,9 +3183,10 @@ def test_ranking_rows_leave_no_gap_for_the_pointer(open_passport, page):
     assert missed == []
 
 
-def test_forced_colours_keep_the_bars_and_their_keys(open_passport, page):
+def test_forced_colours_and_print_keep_the_bars_and_their_keys(open_passport, page):
     """Forced colours replace every background with the page's own, which left
-    the bars blank and the chart's stacks one white."""
+    the bars blank and the chart's stacks one white. Print leaves backgrounds
+    out unless told not to."""
     page.emulate_media(forced_colors="active", color_scheme="dark")
     page = open_passport()
     page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
@@ -3197,6 +3198,7 @@ def test_forced_colours_keep_the_bars_and_their_keys(open_passport, page):
         "#airports .ranking-segment",
     ]:
         expect(page.locator(fill).first).to_have_css("background-color", economy)
+        expect(page.locator(fill).first).to_have_css("print-color-adjust", "exact")
     fills = page.evaluate(
         "Chart.getChart('pattern-chart').data.datasets.map(set => set.backgroundColor)"
     )

@@ -1204,8 +1204,8 @@ h3 {
   border-radius: 3px;
 }
 
-/* Forced colours would paint every fill the page's own colour, leaving no bars
-   and a key that names none of them. */
+/* Forced colours would paint every fill the page's own colour, and print would
+   leave backgrounds out, so either way no bars and a key that names none. */
 .ranking-segment,
 .composition-segment,
 .ranking-swatch,
@@ -1213,6 +1213,8 @@ h3 {
 .legend-swatch,
 .tooltip-swatch {
   forced-color-adjust: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 /* Drill-down. Every count, key entry, card and dialog row that opens the
