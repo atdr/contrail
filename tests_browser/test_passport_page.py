@@ -3462,3 +3462,15 @@ def test_a_chart_resized_while_printing_stays_sharp(open_passport, page):
     assert page.evaluate(ratio) == 3 != screen
     page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
     assert page.evaluate(ratio) == screen
+
+
+def test_printing_an_open_airport_panel_keeps_the_keyboard_s_place(open_passport, page):
+    """Printing redraws the map, which replaces the airport that opened it."""
+    page = open_passport()
+    airport(page, "CDG").focus()
+    page.keyboard.press("Enter")  # shows its routes
+    page.keyboard.press("Enter")  # opens its flights
+    expect(page.locator("#flight-panel")).to_be_visible()
+    page.pdf(format="A4")
+    close_panel(page)
+    expect(airport(page, "CDG")).to_be_focused()

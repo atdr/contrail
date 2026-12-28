@@ -283,13 +283,16 @@ Passport.panel = (() => {
   };
   let opener = null;
 
-  // Where focus returns to. A redraw, as when the colour scheme changes, can
+  // Where focus returns to. A redraw, for a new colour scheme or for print, can
   // replace the opener while the panel is open: `home`, the element with an id
   // that held it, then has a new one for the same flights.
   function returnTo({ element: back, home }) {
     if (back.isConnected) return back;
-    const key = CSS.escape(back.dataset.openPanel);
-    return home?.querySelector(`[data-open-panel="${key}"]`);
+    const { openPanel, iata } = back.dataset; // a map's airport has a code only
+    const same = openPanel
+      ? `[data-open-panel="${CSS.escape(openPanel)}"]`
+      : `[data-iata="${CSS.escape(iata)}"]`;
+    return home?.querySelector(same);
   }
 
   // Lower case without accents or punctuation, so "zurich" finds Zürich,
