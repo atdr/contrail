@@ -56,6 +56,40 @@
   background: var(--page);
 }
 
+/* A browser without light-dark() drops every colour set with it, leaving white
+   text on white and a black map. It gets the light theme's shared colours
+   instead. Each must match the first value above. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    color-scheme: light;
+    --page: #f3f6f3;
+    --surface: #ffffff;
+    --surface-soft: #e8f1eb;
+    --text: #132019;
+    --muted: #5d6961;
+    --line: #dce5df;
+    --chart-grid: rgba(100, 112, 104, 0.16);
+    --forest: #123c2c;
+    --teal: #087567;
+    --cabin-economy: #69b9df;
+    --cabin-premium: #2891ca;
+    --cabin-business: #066cac;
+    --cabin-first: #034a88;
+    --cabin-private: #04285b;
+    --cabin-business-ink: #fff;
+    --map-sea: #eaf3ef;
+    --map-land: #c8dbd1;
+    --map-border: #eaf3ef;
+    --map-route: #0b6e61;
+    --map-airport-low: #f4c24f;
+    --map-airport-high: #b9360c;
+    --map-airport-ring: #ffffff;
+    --control-active: #26322b;
+    --control-active-text: #ffffff;
+    --shadow: 0 18px 55px rgba(29, 53, 39, 0.12);
+  }
+}
+
 * {
   box-sizing: border-box;
 }
