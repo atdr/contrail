@@ -278,6 +278,20 @@ Passport.charts = (() => {
     existing.update("none");
   }
 
+  // A canvas is a picture, which paper would only stretch, in the ink of the
+  // screen's scheme. So for paper each chart is resized to about the width of
+  // a page, sharp enough for a printer, and its colours are read as light. The
+  // caller redraws the charts after, for the colours.
+  const PAPER = { width: 650, height: 175, pixelRatio: 3 };
+  function setPaper(on) {
+    probe.style.colorScheme = on ? "light" : "";
+    charts.forEach((chart) => {
+      chart.options.devicePixelRatio = on ? PAPER.pixelRatio : undefined;
+      if (on) chart.resize(PAPER.width, PAPER.height);
+      else chart.resize();
+    });
+  }
+
   // A mass above each vertical stack: `totals` and `unit` from
   // chart.data.valueLabels. Drawn newest first, each kept inside the canvas
   // at either edge. When bars are narrow a label is wider than its bar, so
@@ -923,6 +937,7 @@ Passport.charts = (() => {
     legend,
     pattern,
     trend,
+    setPaper,
     showTooltipAt,
     hideTooltip,
   };

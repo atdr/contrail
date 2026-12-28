@@ -188,6 +188,11 @@ code alone. The chosen period, measures, breakdowns and open panel are
 kept in the page's address, so a reload or a bookmarked link opens the same
 view.
 
+Printing Passport, or saving it as a PDF from the browser's print dialog, gives about four pages of
+A4 or US Letter for a full log, in light colours whatever the page is showing. The buttons are left
+out, and the chosen period, measures and breakdowns are written as text. An open panel or list is not
+printed.
+
 Distance is calculated consistently for every flight as the Haversine
 great-circle distance between the bundled airport coordinates. It is labelled
 as an estimated route distance and does not replace or modify TIM's

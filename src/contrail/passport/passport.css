@@ -621,15 +621,18 @@ h3 {
 .driver-controls .pattern-tabs + .pattern-tabs {
   position: relative;
 }
-.chart-controls .pattern-tabs + .pattern-tabs::before,
-.driver-controls .pattern-tabs + .pattern-tabs::before {
-  content: "";
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: -10px;
-  width: 1px;
-  background: var(--line);
+/* Not below 620px, where the controls stack, nor on paper. */
+@media screen and (width > 620px) {
+  .chart-controls .pattern-tabs + .pattern-tabs::before,
+  .driver-controls .pattern-tabs + .pattern-tabs::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    bottom: 7px;
+    left: -10px;
+    width: 1px;
+    background: var(--line);
+  }
 }
 .trend-layout {
   display: grid;
@@ -1720,10 +1723,6 @@ footer {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .chart-controls .pattern-tabs + .pattern-tabs::before,
-  .driver-controls .pattern-tabs + .pattern-tabs::before {
-    display: none;
-  }
   .quality-groups {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1838,8 +1837,8 @@ footer {
 }
 
 /* A finger needs about 44px. Only where the pointer is one: a mouse is
-   precise, and desktop keeps its compact controls. */
-@media (pointer: coarse) {
+   precise, and desktop keeps its compact controls. Nothing is tapped on paper. */
+@media screen and (pointer: coarse) {
   .see-all,
   .map-button,
   .metric-tabs button,
@@ -1878,5 +1877,284 @@ footer {
   }
   .see-all {
     padding-inline: 14px;
+  }
+}
+
+/* On paper: light whatever the scheme, the controls reduced to what they are
+   set to, and nothing split from its heading. A page is about 700px wide, so
+   the layouts above for a tablet apply too. main.js redraws the two canvases
+   and the map for it, which no style can. */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+  :root {
+    color-scheme: light;
+    font-size: 14px;
+    background: none;
+  }
+  /* Backgrounds a browser leaves out to save ink unless told, beside the bars
+     and swatches told so above: the map's sea and key, the tiles, and the
+     badges, whose letters are drawn for the colour behind them. */
+  .map,
+  .trend-note,
+  .extreme-card,
+  .quality-total,
+  .quality-group,
+  .category-icon {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body {
+    background: none;
+  }
+  /* A pixel in from each side: a page is rarely a whole number of pixels wide,
+     and the rounding cut off each card's right border. */
+  .header-inner,
+  main,
+  footer {
+    width: calc(100% - 2px);
+  }
+
+  .passport-header {
+    color: inherit;
+    background: none;
+  }
+  .header-inner {
+    padding: 0;
+  }
+  .brand h1 {
+    font-size: 2rem;
+  }
+
+  /* An open dialog is a detail of the page, so the page prints without it. */
+  dialog,
+  .flight-panel[open],
+  .chart-tooltip,
+  .period-scroll,
+  .see-all,
+  .map-button,
+  .pattern-foot,
+  button[data-control][aria-pressed="false"] {
+    display: none;
+  }
+  /* The pressed button of each control stays, as text after the control's
+     name: "Reporting period: 2025". Its own label is the only wording. */
+  .period-picker,
+  .periods,
+  .metric-tabs,
+  .pattern-tabs {
+    display: block;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .periods::before,
+  .metric-tabs::before,
+  .pattern-tabs::before {
+    content: attr(aria-label) ": ";
+    color: var(--muted);
+  }
+  button[data-control][aria-pressed="true"] {
+    min-height: 0;
+    padding: 0;
+    color: inherit;
+    background: none;
+    font-weight: 500;
+  }
+  .period-picker {
+    margin-top: 6px;
+  }
+  .metric-tabs {
+    margin: 10px 0 14px;
+  }
+  .chart-controls {
+    flex: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .driver-controls {
+    justify-content: flex-start;
+    margin: 0 0 14px;
+  }
+  .summary-item.opens-panel span::after,
+  .quality-total.opens-panel span::after {
+    content: none;
+  }
+  .count-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  :focus-visible {
+    outline: none;
+  }
+  .airport:focus-visible .airport-hit {
+    stroke: none;
+  }
+
+  main {
+    display: block;
+    padding: 14px 0;
+  }
+  section {
+    margin-bottom: 12px;
+    padding: 14px 18px;
+    box-shadow: none;
+  }
+  /* A card stays whole. One too tall for the paper splits between its parts,
+     and never just after a heading. */
+  section,
+  .ranking,
+  .extreme-card,
+  .quality-group {
+    break-inside: avoid;
+  }
+  h2,
+  h3,
+  .section-head,
+  .ranking-head,
+  .impact-range-head {
+    break-after: avoid;
+  }
+  h2 {
+    font-size: 1.5rem;
+  }
+  .section-head {
+    margin-bottom: 10px;
+  }
+  .hero-value {
+    font-size: 3.4rem;
+  }
+
+  /* The figures in two columns over the map, which spans the card. */
+  .overview > :first-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+  .overview > :first-child > :not(.summary-grid) {
+    grid-column: 1;
+  }
+  .summary-grid {
+    grid-area: 1 / 2 / span 5;
+    grid-template-columns: repeat(2, minmax(min-content, 1fr));
+    align-content: start;
+    gap: 8px 18px;
+    margin-top: 0;
+  }
+  .overview {
+    gap: 14px;
+  }
+
+  /* The shapes PAPER gives in charts.js and map.js, at the width of the card. */
+  .chart-stage,
+  .pattern-chart .chart-stage {
+    min-height: 0;
+    height: auto;
+  }
+  .chart-stage canvas {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .map {
+    min-height: 0;
+    aspect-ratio: 650 / 225;
+  }
+  .trend-layout {
+    gap: 12px;
+  }
+  .trend-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 10px 16px;
+  }
+  .trend-note strong {
+    margin: 0;
+    font-size: 1.3rem;
+  }
+  .patterns-layout {
+    gap: 10px;
+  }
+  .chart-legend {
+    margin-top: 6px;
+  }
+  .network-cuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 24px;
+  }
+  .network-cuts > .pattern-tabs {
+    grid-column: 1 / -1;
+  }
+
+  .ranking-list.compact {
+    margin-top: 6px;
+  }
+  .ranking-row {
+    row-gap: 3px;
+    padding-block: 2px;
+  }
+  .ranking-bar {
+    height: 8px;
+  }
+
+  /* One column for each measure, its lightest over its heaviest. */
+  .impact-ranges {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .impact-range-head {
+    margin-bottom: 6px;
+  }
+  .extremes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .extreme-card {
+    padding: 8px 10px;
+  }
+  .extreme-card strong {
+    margin-top: 2px;
+    font-size: 1.25rem;
+  }
+  .flight-tags {
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .flight-tag {
+    padding: 3px 7px 3px 5px;
+    font-size: 0.75rem;
+  }
+
+  .compositions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+  }
+  .composition-bar,
+  .composition-legend {
+    margin-top: 12px;
+  }
+  .composition-legend {
+    gap: 2px;
+  }
+
+  /* The total and the five groups as six even tiles. */
+  .quality-layout {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .quality-groups {
+    display: contents;
+  }
+  .quality-total,
+  .quality-group {
+    min-width: 0;
+    min-height: 0;
+  }
+  footer {
+    padding: 0;
   }
 }
