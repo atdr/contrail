@@ -113,6 +113,18 @@ def test_a_site_fetches_its_own_files_and_nothing_else(open_passport, page, site
     assert page.locator("#route-map .map-land").get_attribute("d")
 
 
+@pytest.mark.both_formats
+def test_a_route_reads_the_same_flown_either_way(open_passport):
+    """Otherwise a return trip is two routes and neither shows the real total.
+    The page works the route out from its two airports."""
+    page = open_passport()
+    page.locator("[data-ranking=routes]").click()
+    labels = page.locator("#ranking-dialog-list .ranking-label").all_inner_texts()
+    assert labels == ["JFK ↔ LHR", "CDG ↔ LHR"]
+    details = page.locator("#ranking-dialog-list .ranking-details").first
+    expect(details).to_contain_text("Flights 2,")
+
+
 def test_a_site_opened_from_disk_says_it_must_be_served(browser, tmp_path):
     """fetch() refuses file: URLs, so the page explains rather than staying blank."""
     folder = render(fixture_rows(), tmp_path / "passport", NOW, mode="site")

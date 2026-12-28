@@ -61,7 +61,6 @@ def _airport(iata: str) -> dict | None:
     if lat is None or lon is None:
         return None
     return {
-        "iata": iata,
         "lat": round(lat, 5),
         "lon": round(lon, 5),
         "country": entry.get("country") or None,
@@ -141,11 +140,8 @@ def _flight(row: dict, now: datetime) -> dict | None:
     day = _date(row.get("flight_date"))
     emissions = _number(row.get("emissions_kg_actual"))
     distance = great_circle_km(origin, destination) if origin and destination else None
-    start = _airport(origin) if origin else None
-    end = _airport(destination) if destination else None
     departed = resync.has_departed(row, now)
     cabin = (row.get("cabin_class_known") or "").strip().replace("_", " ")
-    route = " ↔ ".join(sorted((origin, destination))) if origin and destination else "Unknown"
     carrier = (
         (row.get("operating_carrier_code") or "").strip().upper()
         or (row.get("carrier_code") or "").strip().upper()
@@ -154,10 +150,8 @@ def _flight(row: dict, now: datetime) -> dict | None:
 
     flight = {
         "date": day.isoformat() if day else None,
-        "year": day.year if day else None,
         "origin": origin or None,
         "destination": destination or None,
-        "route": route,
         "carrier": carrier,
         # None where the bundled table lacks the code, or holds it under more
         # than one airline and the row has no ICAO code to say which.
@@ -179,8 +173,6 @@ def _flight(row: dict, now: datetime) -> dict | None:
         "distanceKm": distance,
         "durationHours": scheduled_hours(row),
         "departed": departed is True,
-        "start": start,
-        "end": end,
     }
     return _optional(
         flight,
@@ -193,11 +185,40 @@ def _flight(row: dict, now: datetime) -> dict | None:
     )
 
 
+def _airport_table(flights: list[dict]) -> dict[str, dict]:
+    """Each airport the flights use, once, by code. A code the bundled data
+    cannot place is left out, which the page reads as having no location."""
+    codes = {flight[end] for flight in flights for end in ("origin", "destination")} - {None}
+    return {code: airport for code in sorted(codes) if (airport := _airport(code))}
+
+
+def _airline_table(flights: list[dict]) -> dict[str, str]:
+    """Move each airline's name out of `flights` into one table, by code.
+
+    A code can stand for more than one airline, and a row's ICAO code then
+    says which (see `airline_name`), so the code alone does not always give
+    the name. The table holds the first name each code has, and a flight whose
+    own answer differs keeps it, None included: that means "not known", and
+    must not be filled in from another flight."""
+    names: dict[str, str] = {}
+    for flight in flights:
+        if flight["carrierName"]:
+            names.setdefault(flight["carrier"], flight["carrierName"])
+    for flight in flights:
+        if flight["carrierName"] == names.get(flight["carrier"]):
+            del flight["carrierName"]
+    return names
+
+
 def build_data(rows: list[dict], now: datetime | None = None) -> dict:
-    """Reduce storage rows to the facts needed by the offline dashboard."""
+    """Reduce storage rows to the facts needed by the offline dashboard.
+
+    What flights share is held once, and what follows from a flight's other
+    fields, its year and its route, is left out. `expand` in aggregate.js puts
+    both back when the page loads, so a change to either belongs in both."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     flights = [flight for row in rows if (flight := _flight(row, now)) is not None]
-    years = sorted({flight["year"] for flight in flights if flight["year"]}, reverse=True)
+    years = sorted({int(flight["date"][:4]) for flight in flights if flight["date"]}, reverse=True)
     return {
         "meta": {
             "generatedAt": now.isoformat(),
@@ -206,6 +227,8 @@ def build_data(rows: list[dict], now: datetime | None = None) -> dict:
             "durationMethod": "scheduled gate departure to scheduled gate arrival",
         },
         "years": years,
+        "airports": _airport_table(flights),
+        "airlines": _airline_table(flights),
         "flights": flights,
     }
 

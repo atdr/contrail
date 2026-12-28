@@ -716,7 +716,7 @@
   // Draw the page from what read() returned, and only then wire the controls,
   // so nothing can redraw before there is anything to draw.
   function start([payload, land]) {
-    data = payload;
+    data = Passport.aggregate.expand(payload);
     world = land;
     Passport.aggregate.assignIds(data.flights);
     flightsById = new Map(data.flights.map((flight) => [flight.id, flight]));

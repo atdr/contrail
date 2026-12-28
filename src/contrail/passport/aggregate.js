@@ -267,6 +267,28 @@ Passport.aggregate = (() => {
     "pollutants:excluded": { label: "Greenhouse gases only", test: countsGasesOnly },
   };
 
+  // The payload holds each airport and each airline's name once, and leaves out
+  // what follows from a flight's other fields. This puts all of it back on
+  // every flight, so nothing after it needs to know how the data is stored.
+  // A flight that states its own `carrierName`, null included, keeps it: its
+  // code is shared, and the table's name is another airline's.
+  function expand(payload) {
+    const { airports, airlines } = payload;
+    const airportAt = (code) => (airports[code] ? { iata: code, ...airports[code] } : null);
+    const flights = payload.flights.map((flight) => {
+      const { date, origin, destination, carrier } = flight;
+      return {
+        carrierName: airlines[carrier] ?? null,
+        ...flight,
+        year: date ? Number(date.slice(0, 4)) : null,
+        route: origin && destination ? [origin, destination].sort().join(" ↔ ") : UNKNOWN,
+        start: airportAt(origin),
+        end: airportAt(destination),
+      };
+    });
+    return { ...payload, flights };
+  }
+
   // Give each flight an `id`: what a flight panel filter, and so a link to
   // one flight, names it by. It is the repo's flight identity, date and
   // route ("2026-03-04.LHR-JFK"), never the flight number, so a link keeps
@@ -288,6 +310,7 @@ Passport.aggregate = (() => {
   }
 
   return {
+    expand,
     assignIds,
     QUALITY,
     sum,
