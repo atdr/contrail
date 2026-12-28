@@ -572,6 +572,8 @@ Passport.panel = (() => {
     $("flight-panel-rows").replaceChildren(fragment);
     const empty = $("flight-panel-empty");
     empty.hidden = shown.length > 0;
+    // Its headings are left out on a phone, and a table of nothing says nothing.
+    $("flight-panel-table").hidden = !shown.length;
     const whole = terms.some((term) => term.whole)
       ? " An airline or airport after a colon needs its code or whole words of its name."
       : "";

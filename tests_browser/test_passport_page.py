@@ -2206,8 +2206,12 @@ def test_an_operator_that_finds_nothing_says_it_needs_a_whole_word(open_passport
     empty = page.locator("#flight-panel-empty")
     page.locator("#flight-panel-search").fill("zzz")
     expect(empty).to_have_text("No flights match that search.")
+    expect(page.locator("#flight-panel-table")).to_be_hidden()
     page.locator("#flight-panel-search").fill("airport:heathro")
     expect(empty).to_contain_text("whole words of its name")
+    page.locator("#flight-panel-search").fill("airport:heathrow")
+    expect(empty).to_be_hidden()
+    expect(page.locator("#flight-panel-table")).to_be_visible()
 
 
 @pytest.mark.parametrize("viewport", VIEWPORTS)

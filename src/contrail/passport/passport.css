@@ -1493,6 +1493,9 @@ h3 {
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
+.flight-table[hidden] {
+  display: none;
+}
 .flight-table thead {
   display: block;
   position: sticky;
