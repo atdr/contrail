@@ -23,6 +23,9 @@ VIEWPORTS = {
     "desktop": {"width": 1280, "height": 800},
     "mobile": {"width": 390, "height": 844},
     "narrow": {"width": 320, "height": 640},
+    # The whole page at once, for a test that hovers: bringing a bar into view
+    # scrolls, and a scroll hides the tooltip.
+    "whole": {"width": 1280, "height": 5000},
 }
 
 # Two airports as the page names them. New York is added because the airport's
@@ -446,10 +449,9 @@ def test_chart_tooltips_are_one_html_element_without_zero_rows(open_passport, pa
 
 
 def test_a_ranking_tooltip_gives_the_entry_in_full(open_passport, page):
-    page.set_viewport_size(VIEWPORTS["desktop"])
+    page.set_viewport_size(VIEWPORTS["whole"])
     page = open_passport()
     page.locator("#driver-tabs [data-value=cabin]").click()
-    page.locator("#routes").scroll_into_view_if_needed()
     first = page.locator("#routes .ranking-row").first  # JFK-LHR: 1.5 t business, 250 kg economy
     first.locator(".ranking-label").hover()  # the row answers, not only its bar
     assert tooltip_lines(page)[:6] == [
@@ -3033,3 +3035,204 @@ def test_a_panel_opened_from_an_airport_or_country_totals_that_entrys_share(open
 
     assert open_entry(page, "airports", "MAN") == "300 kg"
     expect(total).to_have_text("300 kg CO₂e")
+
+
+# -- HTML bars -----------------------------------------------------------------
+
+
+def test_the_keyboard_reaches_every_ranking_bar_and_no_segment(open_passport):
+    """The rankings were canvases, which take no focus (#164). Each row is a
+    button now, and Escape on the panel it opens returns to it. A composition
+    segment stays out of the tab order: its key's rows are the buttons."""
+    page = open_passport()
+    for key in ["airports", "countries", "routes", "carriers", "aircraft", "flights"]:
+        page.locator(f"[data-ranking={key}]").focus()
+        rows = page.locator(f"#{key} .ranking-row")
+        for index in range(rows.count()):
+            page.keyboard.press("Tab")
+            expect(rows.nth(index)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#flight-panel")).to_be_visible()
+    expect(page.locator(".chart-tooltip")).to_be_hidden()
+    close_panel(page)
+    expect(page.locator("#flights .ranking-row").last).to_be_focused()
+
+    segments = page.locator(".composition-segment")
+    assert segments.count() == 5
+    assert segments.evaluate_all("els => els.every(el => el.tabIndex === -1)")
+    segments.first.click()
+    panel_says(page, "Economy", "3 flights")
+
+
+def test_one_tooltip_follows_the_pointer_between_bars_charts_and_the_map(open_passport, page):
+    """Each of them shows and hides the one tooltip. None may leave its own
+    behind, or take down the tooltip of the one the pointer moved on to."""
+    page.set_viewport_size(VIEWPORTS["whole"])
+    page = open_passport()
+    tip = page.locator(".chart-tooltip")
+    title = tip.locator(".tooltip-title")
+    stops = {
+        "2026": lambda: hover(page, "trend-chart", 1),
+        "JFK ↔ LHR": lambda: page.locator("#routes .ranking-row").first.hover(),
+        "Business": lambda: page.locator("#cabins-chart > *").last.hover(),
+        "LHR": lambda: page.locator("#airports .ranking-row").first.hover(),
+        "CDG": lambda: airport(page, "CDG").hover(),
+    }
+    for start, first in stops.items():
+        for end, second in stops.items():
+            if start == end:
+                continue
+            first()
+            expect(title).to_have_text(start)
+            second()
+            expect(title).to_have_text(end)
+            assert tip.count() == 1
+    page.locator("#hero-value").hover()
+    expect(tip).to_be_hidden()
+
+    # The keyboard leaving the map does not take down a bar's tooltip.
+    page.locator("#route-map .airport[tabindex='0']").focus()
+    expect(tip).to_be_visible()
+    stops["JFK ↔ LHR"]()
+    page.locator("#map-list").focus()
+    expect(title).to_have_text("JFK ↔ LHR")
+    expect(tip).to_be_visible()
+
+
+def test_a_focused_bar_keeps_its_tooltip_when_focus_scrolls_the_page(open_passport, page):
+    """Focus scrolls a bar into view, and a scroll hides the tooltip, so it is
+    shown after that scroll. The reader's own scroll still hides it."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page = open_passport()
+    page.locator("[data-ranking=aircraft]").evaluate("el => el.focus({ preventScroll: true })")
+    page.keyboard.press("Tab")
+    assert page.evaluate("scrollY") > 0
+    assert tooltip_lines(page)[0] == "Unknown"
+    page.mouse.wheel(0, -200)
+    expect(page.locator(".chart-tooltip")).to_be_hidden()
+
+
+def test_escape_never_has_to_choose_between_a_tooltip_and_a_dialog(open_passport, page):
+    """Opening a dialog hides the tooltip, so one Escape closes the dialog
+    rather than a tooltip left under it."""
+    page.set_viewport_size(VIEWPORTS["whole"])
+    page = open_passport()
+    page.locator("#routes .ranking-row").first.hover()
+    assert tooltip_lines(page)[0] == "JFK ↔ LHR"
+    # Held still, so that only the dialog itself can have hidden the tooltip.
+    hidden = page.evaluate(
+        """() => {
+          document.getElementById("ranking-dialog").showModal();
+          return document.querySelector(".chart-tooltip").hidden;
+        }"""
+    )
+    assert hidden
+    page.keyboard.press("Escape")
+    expect(page.locator("#ranking-dialog")).to_be_hidden()
+
+
+def test_a_redraw_keeps_the_keyboard_s_entry_and_drops_a_stale_tooltip(open_passport, page):
+    """A scheme change redraws every ranking, which replaces its rows: focus
+    moves to the entry's new row, and no tooltip describes a row that went."""
+    page.set_viewport_size(VIEWPORTS["whole"])
+    page.emulate_media(color_scheme="light")
+    page = open_passport()
+    page.locator("#routes .ranking-row").nth(1).focus()
+    page.locator("#routes").evaluate("list => { list.firstElementChild.id = 'before'; }")
+    page.emulate_media(color_scheme="dark")
+    expect(page.locator("#before")).to_have_count(0)
+    expect(page.locator("#routes .ranking-row").nth(1)).to_be_focused()
+
+    page.locator("#routes .ranking-row").nth(1).blur()
+    page.locator("#routes .ranking-row").first.hover()
+    assert tooltip_lines(page)[0] == "JFK ↔ LHR"
+    page.evaluate("() => { location.hash = 'driverMetric=distance'; }")
+    expect(page.locator("#routes .ranking-label").first).to_have_text("CDG ↔ LHR")
+    expect(page.locator(".chart-tooltip")).to_be_hidden()
+
+
+def test_ranking_rows_leave_no_gap_for_the_pointer(open_passport, page):
+    """The tooltip answers anywhere on a row, so rows touch, and their corners
+    are square: a rounded one takes no pointer."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page = open_passport()
+    missed = page.locator("#flights").evaluate(
+        """list => {
+          list.scrollIntoView({ block: "center" });
+          const box = list.getBoundingClientRect();
+          const missed = [];
+          for (let y = Math.ceil(box.top) + 1; y < box.bottom - 1; y += 1) {
+            for (const x of [box.left + 1, box.left + box.width / 2, box.right - 1]) {
+              if (!document.elementFromPoint(x, y).closest(".ranking-row")) missed.push([x, y]);
+            }
+          }
+          return missed;
+        }"""
+    )
+    assert missed == []
+
+
+def test_forced_colours_keep_the_bars_and_their_keys(open_passport, page):
+    """Forced colours replace every background with the page's own, which left
+    the bars blank and the chart's stacks one white."""
+    page.emulate_media(forced_colors="active", color_scheme="dark")
+    page = open_passport()
+    page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
+    economy = "rgb(163, 224, 254)"
+    for fill in [
+        "#cabins-chart > *",
+        "#cabins-legend .composition-swatch",
+        "#pattern-legend .legend-swatch",
+        "#airports .ranking-segment",
+    ]:
+        expect(page.locator(fill).first).to_have_css("background-color", economy)
+    fills = page.evaluate(
+        "Chart.getChart('pattern-chart').data.datasets.map(set => set.backgroundColor)"
+    )
+    assert fills[0] == "#a3e0fe" and len(set(fills)) == 2
+
+
+def test_a_tap_opens_a_ranking_row_and_shows_no_tooltip(browser, tmp_path):
+    """A finger cannot hover: a tap opens the flights at once, on a row and a
+    segment big enough for it."""
+    output = render(fixture_rows(), tmp_path / "passport.html", NOW)
+    context = browser.new_context(
+        viewport=VIEWPORTS["mobile"], has_touch=True, is_mobile=True, locale="en-GB"
+    )
+    try:
+        page = context.new_page()
+        page.goto(output.as_uri())
+        page.evaluate(
+            """() => {
+              window.tooltips = 0;
+              const tip = document.querySelector(".chart-tooltip");
+              new MutationObserver(() => { window.tooltips += 1; })
+                .observe(tip, { attributes: true, childList: true });
+            }"""
+        )
+        first = page.locator("#routes .ranking-row").first
+        assert first.bounding_box()["height"] >= 44
+        first.tap()
+        panel_says(page, "JFK ↔ LHR", "2 flights")
+        page.locator("#flight-panel-close").tap()
+        expect(page.locator("#flight-panel")).to_be_hidden()
+
+        segment = page.locator("#cabins-chart > *").first
+        reach = segment.evaluate(
+            """el => {
+              el.scrollIntoView({ block: "center" });
+              const box = el.getBoundingClientRect();
+              const middle = box.top + box.height / 2;
+              return [-21, 21].every(y =>
+                document.elementFromPoint(box.left + box.width / 2, middle + y) === el);
+            }"""
+        )
+        assert reach
+        segment.tap()
+        panel_says(page, "Economy", "3 flights")
+        close_panel(page)
+        # A finger that moves on its way to a scroll is not hovering either.
+        first.dispatch_event("pointermove", {"pointerType": "touch"})
+        assert page.evaluate("window.tooltips") == 0
+    finally:
+        context.close()
