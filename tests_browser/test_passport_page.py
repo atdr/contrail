@@ -3447,3 +3447,18 @@ def test_printing_redraws_the_charts_for_paper_and_puts_them_back(open_passport,
     assert printed["map"].startswith("0 0 650 ")
     assert page.evaluate(DRAWN) == before
     assert year_in_view(page, "2006")
+
+
+def test_a_chart_resized_while_printing_stays_sharp(open_passport, page):
+    """The browser may resize a chart to the paper after it is redrawn for it."""
+    page = open_passport()
+    ratio = """() => {
+      const chart = Chart.getChart("trend-chart");
+      chart.resize();
+      return chart.currentDevicePixelRatio;
+    }"""
+    screen = page.evaluate(ratio)
+    page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+    assert page.evaluate(ratio) == 3 != screen
+    page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+    assert page.evaluate(ratio) == screen

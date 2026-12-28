@@ -263,6 +263,9 @@ Passport.charts = (() => {
     },
   });
 
+  // Set only while printing; see setPaper(). Undefined is the screen's own.
+  let devicePixelRatio;
+
   // Draw `configuration` on the canvas `id`. The first call makes the chart;
   // later calls swap its data and options and redraw it in place. Plugins are
   // fixed when the chart is made, so a plugin that needs this draw's figures
@@ -274,7 +277,7 @@ Passport.charts = (() => {
       return;
     }
     existing.data = configuration.data;
-    existing.options = configuration.options;
+    existing.options = { ...configuration.options, devicePixelRatio };
     existing.update("none");
   }
 
@@ -285,8 +288,9 @@ Passport.charts = (() => {
   const PAPER = { width: 650, height: 175, pixelRatio: 3 };
   function setPaper(on) {
     probe.style.colorScheme = on ? "light" : "";
+    devicePixelRatio = on ? PAPER.pixelRatio : undefined;
     charts.forEach((chart) => {
-      chart.options.devicePixelRatio = on ? PAPER.pixelRatio : undefined;
+      chart.options.devicePixelRatio = devicePixelRatio;
       if (on) chart.resize(PAPER.width, PAPER.height);
       else chart.resize();
     });
