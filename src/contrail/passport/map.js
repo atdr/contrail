@@ -281,7 +281,7 @@ Passport.map = (() => {
   function render(scope) {
     ({ routes, airports } = collect(scope));
     // A focus survives a redraw while its airport is still on the map, so a
-    // scheme change keeps it; a year without the airport shows every route.
+    // scheme change keeps it; a period without the airport shows every route.
     if (!airports.some((airport) => airport.iata === focused)) focused = null;
     if (!airports.some((airport) => airport.iata === active)) active = null;
     hovered = null;

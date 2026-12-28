@@ -78,6 +78,13 @@ Passport.format = (() => {
   });
   const formatDate = (isoDate) => dateFormat.format(new Date(`${isoDate}T00:00:00Z`));
 
+  // The period control's value for the 12 months up to the day the page was
+  // generated. Every other value is a calendar year, or null for all time.
+  const LAST_12_MONTHS = "last12";
+  const periodName = (period) => (period === LAST_12_MONTHS ? "Last 12 months" : String(period));
+  const inPeriod = (period) =>
+    period === LAST_12_MONTHS ? "in the last 12 months" : `in ${period}`;
+
   // A month or weekday's full name in the reader's locale, from the short
   // English label the charts use. 1 January 2024 was a Monday.
   const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
@@ -291,6 +298,9 @@ Passport.format = (() => {
   }
 
   return {
+    LAST_12_MONTHS,
+    periodName,
+    inPeriod,
     formatNumber,
     formatChange,
     formatDuration,

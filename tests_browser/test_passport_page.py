@@ -145,7 +145,12 @@ def test_the_hero_and_summary_match_the_fixture(open_passport):
 @pytest.mark.both_formats
 def test_choosing_a_year_rescopes_the_totals_and_charts(open_passport):
     page = open_passport()
-    assert page.locator("#periods button").all_inner_texts() == ["All time", "2026", "2025"]
+    assert page.locator("#periods button").all_inner_texts() == [
+        "All time",
+        "Last 12 months",
+        "2026",
+        "2025",
+    ]
 
     page.get_by_role("button", name="2026", exact=True).click()
     pressed(page, "#periods button:text-is('2026')")

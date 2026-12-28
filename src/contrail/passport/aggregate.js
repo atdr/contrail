@@ -4,8 +4,17 @@
 Passport.aggregate = (() => {
   "use strict";
 
-  const { byCategory, visualCategory, monthOf, weekdayOf, MONTHS, WEEKDAYS, UNKNOWN, unknownLast } =
-    Passport.format;
+  const {
+    LAST_12_MONTHS,
+    byCategory,
+    visualCategory,
+    monthOf,
+    weekdayOf,
+    MONTHS,
+    WEEKDAYS,
+    UNKNOWN,
+    unknownLast,
+  } = Passport.format;
 
   const sum = (rows, field) => rows.reduce((total, row) => total + (row[field] || 0), 0);
   const withEmissions = (rows) => rows.filter((flight) => flight.kg !== null);
@@ -14,8 +23,29 @@ Passport.aggregate = (() => {
   const upcoming = (rows) => rows.filter((flight) => !flight.departed && flight.date);
   const pricedCompleted = (rows) => withEmissions(completed(rows));
 
-  const scoped = (flights, year) =>
-    flights.filter((flight) => year === null || flight.year === year);
+  // The same day `years` earlier, for comparing with ISO dates as text. It may
+  // name a 29 February that year lacks, which still sorts between the 28th
+  // and 1 March.
+  const yearsBefore = (today, years) => `${Number(today.slice(0, 4)) - years}${today.slice(4)}`;
+
+  // The flights of a period: null for all time, a calendar year, or the 12
+  // months up to and including `today`, the ISO date the page was generated.
+  // A flight that has left counts even if its local date is already tomorrow.
+  function scoped(flights, period, today) {
+    if (period === null) return flights;
+    if (period !== LAST_12_MONTHS) return flights.filter((flight) => flight.year === period);
+    const start = yearsBefore(today, 1);
+    return flights.filter(
+      (flight) => flight.date && flight.date > start && (flight.departed || flight.date <= today),
+    );
+  }
+
+  // The 12 months before those, for comparison.
+  function previous12Months(flights, today) {
+    const start = yearsBefore(today, 2);
+    const end = yearsBefore(today, 1);
+    return flights.filter((flight) => flight.date && flight.date > start && flight.date <= end);
+  }
 
   const metricRows = (rows, field) =>
     pricedCompleted(rows).filter((flight) => flight[field] !== null);
@@ -266,6 +296,7 @@ Passport.aggregate = (() => {
     upcoming,
     pricedCompleted,
     scoped,
+    previous12Months,
     metricRows,
     aggregateBy,
     rankAll,
