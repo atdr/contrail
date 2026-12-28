@@ -424,10 +424,6 @@ def _collapse(
         for alias in (flight.key, *flight.also_seen):
             if alias != winner.key and alias not in winner.also_seen:
                 winner.also_seen.append(alias)
-        icao_codes = [
-            (entry.pricing_carrier_code.upper(), entry.carrier_icao_code)
-            for entry in (winner, flight)
-        ]
         for field in (
             "arrival_time",
             "cabin_class",
@@ -441,16 +437,7 @@ def _collapse(
         ):
             if getattr(winner, field) is None and getattr(flight, field) is not None:
                 setattr(winner, field, getattr(flight, field))
-        # After the loop, which may have changed who operates the flight. An ICAO
-        # code stated for another airline is not this one's.
-        winner.carrier_icao_code = next(
-            (
-                icao
-                for carrier, icao in icao_codes
-                if icao and carrier == winner.pricing_carrier_code.upper()
-            ),
-            None,
-        )
+        winner.icao_codes = {**flight.icao_codes, **winner.icao_codes}
         # Only reached when the two agree they are one flight, so a stated
         # cancellation from either is about this flight and has to survive.
         winner.cancelled = winner.cancelled or flight.cancelled
@@ -931,21 +918,21 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
         """Give an entry not yet written the ICAO code an event has for its airline."""
         carrier = event.partial.get("carrier_code")
         icao = event.partial.get("carrier_icao_code")
-        if isinstance(owner, UnparsedEvent):
-            if icao and owner.partial.get("carrier_code") == carrier:
-                owner.partial.setdefault("carrier_icao_code", icao)
-        elif owner.pricing_carrier_code == carrier:
-            owner.carrier_icao_code = owner.carrier_icao_code or icao
+        if not icao:
+            return
+        if isinstance(owner, FlightRecord):
+            owner.icao_codes.setdefault(carrier, icao)
+        elif owner.partial.get("carrier_code") == carrier:
+            owner.partial.setdefault("carrier_icao_code", icao)
 
     def fill_icao(row: dict, event: UnparsedEvent) -> None:
         # An open row takes its airline, and so its code, from this run's record.
         if flight := updated.get(row_key(row)):
             name_airline(flight, event)
             return
-        icao = resync.icao_for(
-            row, event.partial.get("carrier_code"), event.partial.get("carrier_icao_code")
-        )
-        if icao and not (row.get("carrier_icao_code") or "").strip():
+        icao = event.partial.get("carrier_icao_code")
+        same_airline = resync.row_carrier(row) == event.partial.get("carrier_code")
+        if icao and same_airline and not (row.get("carrier_icao_code") or "").strip():
             plan.icao_fills.append((row, icao))
 
     def link(row: dict, event: UnparsedEvent) -> None:
@@ -1106,10 +1093,15 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     # stored one alone, unless the airline it belonged to is no longer this one.
     # `differences` never reports it: it prices nothing, so filling it in must
     # not let a worse figure replace a better one.
-    same_airline = resync.row_carrier(row) == resync.row_carrier(merged)
-    merged["carrier_icao_code"] = fresh["carrier_icao_code"] or (
-        (row.get("carrier_icao_code") or "") if same_airline else ""
-    )
+    icao = (row.get("carrier_icao_code") or "").strip()
+    if resync.row_carrier(row) != resync.row_carrier(merged):
+        icao = fresh["carrier_icao_code"]
+    elif not icao or row.get("emissions_source") != "unparsed":
+        # An unparsed row may have departed, and then only a blank is filled.
+        icao = fresh["carrier_icao_code"] or icao
+    # A log without the column does not gain it just to hold a blank.
+    if icao or "carrier_icao_code" in row:
+        merged["carrier_icao_code"] = icao
     # Keep the source text in step with the details, or a rerouted row reads
     # MAD while its raw_summary still says PFO — and that column is the first
     # thing anyone checks when a row looks wrong.
@@ -1575,7 +1567,7 @@ def _sync(args, config: Config) -> int:
         base = replacements.get(row_key(row), row)
         replacements[row_key(row)] = {
             **base,
-            "carrier_icao_code": base.get("carrier_icao_code") or icao,
+            "carrier_icao_code": (base.get("carrier_icao_code") or "").strip() or icao,
             "sync_timestamp": now_iso,
         }
     # On top of any fill, for a departed row its own source called off: the

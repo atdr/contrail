@@ -269,7 +269,7 @@ class FlightyCSVImporter:
             departure_time=departure,
             arrival_time=arrival,
             carrier_code=carrier,
-            carrier_icao_code=_icao_code(icao),
+            icao_codes={carrier: code} if (code := _icao_code(icao)) else {},
             flight_number=number,
             origin=origin,
             destination=destination,

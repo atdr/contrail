@@ -294,16 +294,9 @@ def linked(row: dict, keys) -> dict:
 
 def row_carrier(row: dict) -> str:
     """The airline a row is priced and named under: whoever operates the flight."""
-    return (row.get("operating_carrier_code") or row.get("carrier_code") or "").strip().upper()
-
-
-def icao_for(row: dict, carrier: str | None, icao: str | None) -> str | None:
-    """An ICAO code stated for ``carrier``, if that is the airline of this row.
-
-    Another source may name another airline: the marketing one on a codeshare,
-    or the old one when its export predates a rebooking.
-    """
-    return icao if (carrier or "").strip().upper() == row_carrier(row) else None
+    return (
+        (row.get("operating_carrier_code") or "").strip() or (row.get("carrier_code") or "").strip()
+    ).upper()
 
 
 def backfill(row: dict, flight: FlightRecord) -> tuple[dict, list[str]]:
@@ -344,7 +337,9 @@ def backfill(row: dict, flight: FlightRecord) -> tuple[dict, list[str]]:
         ("cabin_class_known", flight.cabin_class),
         ("aircraft_type", flight.aircraft_type),
         ("flight_reason", flight.flight_reason),
-        ("carrier_icao_code", icao_for(row, flight.pricing_carrier_code, flight.carrier_icao_code)),
+        # Only one stated for the row's own airline. Another source may name the
+        # marketing airline of a codeshare, or the one before a rebooking.
+        ("carrier_icao_code", flight.icao_codes.get(row_carrier(row))),
     ):
         if value and not (row.get(field) or "").strip():
             merged[field] = value

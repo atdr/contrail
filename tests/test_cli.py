@@ -2639,7 +2639,7 @@ def test_a_hand_corrected_unparsed_row_gains_its_icao_code_once(env, monkeypatch
     run_sync(["sync"])
     (stored_row,) = read_csv(path)
     assert (stored_row["carrier_code"], stored_row["carrier_icao_code"]) == ("QF", "QFA")
-    write_csv(path, [{**stored_row, "carrier_icao_code": "", "emissions_kg_economy": "50.0"}])
+    write_csv(path, [{**stored_row, "carrier_icao_code": " ", "emissions_kg_economy": "50.0"}])
     capsys.readouterr()
 
     run_sync(["sync"])
@@ -2647,6 +2647,20 @@ def test_a_hand_corrected_unparsed_row_gains_its_icao_code_once(env, monkeypatch
     (filled,) = read_csv(path)
     assert (filled["carrier_icao_code"], filled["emissions_kg_economy"]) == ("QFA", "50.0")
 
+    before = path.read_bytes()
+    run_sync(["sync"])
+    assert path.read_bytes() == before
+
+
+def test_a_log_from_before_the_icao_column_is_left_alone_with_no_code_to_add(env, monkeypatch):
+    """TripIt states no ICAO code, so a sync that changes nothing else must not
+    rewrite the log just to add an empty column."""
+    monkeypatch.delenv("FLIGHTY_CSV_PATH", raising=False)
+    path = env / "flight_emissions.csv"
+    run_sync(["sync"])
+    write_csv(
+        path, [{k: v for k, v in r.items() if k != "carrier_icao_code"} for r in read_csv(path)]
+    )
     before = path.read_bytes()
     run_sync(["sync"])
     assert path.read_bytes() == before
