@@ -159,6 +159,47 @@ def test_a_non_numeric_flight_number_does_not_parse(importer, sample_flighty_pat
     assert items[0].partial["flight_number"] == "N/A"
 
 
+def test_a_row_that_does_not_parse_still_gets_an_iata_code(importer, sample_flighty_path):
+    """atdr/contrail#191: kept as ICAO, the airline is one Passport counts apart
+    from its own other flights. An unknown code is kept as the export has it."""
+    known = edited(sample_flighty_path, **{"Flight": "12A"})
+    unknown = edited(sample_flighty_path, **{"Flight": "12A", "Airline": "ALB"})
+
+    def carrier(lines):
+        return next(
+            i.partial["carrier_code"]
+            for i in importer.parse(lines)
+            if isinstance(i, UnparsedEvent) and i.partial["flight_number"] == "12A"
+        )
+
+    assert carrier(known) == "BA"
+    assert carrier(unknown) == "ALB"
+
+
+def test_a_stored_unparsed_row_gets_its_iata_code():
+    """Only Flighty's unparsed rows: nothing else was stored with an ICAO code."""
+    from contrail.importers.flighty_csv import migrate_carrier_codes
+
+    def stored(code, source="flighty_csv", method="unparsed"):
+        return {"source": source, "emissions_source": method, "carrier_code": code}
+
+    rows = [
+        stored("TOM"),
+        stored("BY"),
+        stored("ALB"),  # not in the table
+        stored(""),
+        stored("TOM", method="typical_route_average"),
+        stored("TOM", source="openflights_csv"),
+    ]
+
+    migrated, corrected = migrate_carrier_codes(rows)
+
+    assert [r["carrier_code"] for r in migrated] == ["BY", "BY", "ALB", "", "TOM", "TOM"]
+    assert corrected == 1
+    assert rows[0]["carrier_code"] == "TOM"  # the snapshot must still differ
+    assert migrate_carrier_codes(migrated) == (migrated, 0)
+
+
 def test_an_invalid_date_falls_back_to_the_departure(importer, sample_flighty_path):
     """The scheduled departure still supplies the local flight date when the
     redundant Date column is malformed."""

@@ -558,6 +558,33 @@ def test_a_second_sync_changes_nothing(both_sources, capsys):
     assert "already up to date" in capsys.readouterr().out
 
 
+def test_an_icao_code_on_a_stored_unparsed_row_is_corrected_once(env, monkeypatch, capsys):
+    """atdr/contrail#191: a row 0.13 stored with Flighty's own code is departed,
+    so nothing else would ever put it right. Only the code moves."""
+    export = env / "FlightyExport-2026-07-01.csv"
+    export.write_text(FIXTURE_FLIGHTY.read_text().replace("BAW,286,", "BAW,12A,"))
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    log = env / "flight_emissions.csv"
+    run_sync(["sync"])
+    expected = log.read_text()
+    assert ",BA,12A," in expected
+
+    old = expected.replace(",BA,12A,", ",BAW,12A,")
+    log.write_text(old)
+    capsys.readouterr()
+    run_sync(["sync", "--dry-run"])
+    assert "1 stored Flighty row(s)" in capsys.readouterr().out
+    assert log.read_text() == old
+
+    run_sync(["sync"])
+    assert log.read_text() == expected
+    assert "1 stored Flighty row(s)" in capsys.readouterr().out
+
+    run_sync(["sync"])
+    assert log.read_text() == expected
+    assert "stored Flighty row(s)" not in capsys.readouterr().out
+
+
 def test_a_through_flight_alongside_its_legs_is_reported(env, tmp_path, monkeypatch, capsys):
     """A source that reports BA16 as one SYD-LHR segment describes the same
     journey as the two legs, and nothing matches them up. contrail can't pick a

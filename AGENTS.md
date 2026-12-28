@@ -174,7 +174,9 @@ Two keys, and the difference matters:
   touched — that's what makes "absent from the feed" unambiguous. One exception:
   `resync.backfill()` fills a _blank_ arrival, cabin, aircraft or reason on a row
   of any age, because a Flighty export is almost entirely past flights and it
-  re-prices nothing.
+  re-prices nothing. Migrations run on load, before that rule applies:
+  `flighty_csv.migrate_carrier_codes()` corrects the airline code on an old
+  `unparsed` row.
 - **No field is both feed-corrected and fill-only.** `differences()` and
   `resync.corrections()` read one list, so a field reported as disagreeing is a
   field the merge then settles. Settle it anywhere else and the row never
