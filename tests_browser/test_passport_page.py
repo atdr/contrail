@@ -2098,6 +2098,31 @@ def test_the_search_ignores_punctuation_in_the_name_and_in_the_query(open_passpo
         expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
 
 
+def test_a_search_for_a_hyphenated_type_keeps_it_in_one_piece(open_passport):
+    """ "787" and "8" apart are both in every 787, whose own name holds an 8."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination, aircraft_type=kind)
+        for destination, kind in (
+            ("BOS", "Boeing 787-8"),
+            ("JFK", "Boeing 787-9"),
+            ("ORD", "Boeing 787-10"),
+        )
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, codes in (
+        ("787-8", ["BOS"]),
+        ("787-9", ["JFK"]),
+        ("jfk 787-9", ["JFK"]),
+        ("787-8 jfk", []),
+        ("787", ["BOS", "JFK", "ORD"]),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text(
+            [f"LHR → {code}" for code in codes]
+        )
+
+
 def name_airport(monkeypatch, code: str, name: str) -> None:
     """Give one bundled airport another name, and a city that name lacks."""
     real = passport.details_for

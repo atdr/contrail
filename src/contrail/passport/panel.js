@@ -495,7 +495,8 @@ Passport.panel = (() => {
   }
 
   function drawRows() {
-    const terms = plain(view.query).split(/\s+/).filter(Boolean);
+    // Split first: "787-8" is one term, not "787" and an 8 found anywhere.
+    const terms = view.query.split(/\s+/).map(plain).filter(Boolean);
     const shown = terms.length
       ? view.list.filter((flight) => terms.every((term) => haystack(flight).includes(term)))
       : view.list.slice();
