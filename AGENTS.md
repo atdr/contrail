@@ -21,7 +21,7 @@ TRIPIT_ICAL_URL=tests/fixtures/sample_feed.ics \
 Python 3.11+ to run, 3.13 to develop: `.mdformat.toml` sets `exclude`, which
 errors below 3.13, so a 3.12 venv would put an `mdformat` on `PATH` that cannot
 read its own config. The published floor is unchanged, and the matrix tests
-every supported minor through 3.14. The default `python3` on this machine is
+every supported minor through 3.15. The default `python3` on this machine is
 3.7. Use `/usr/local/bin/python3.13` explicitly.
 
 ## Architecture
