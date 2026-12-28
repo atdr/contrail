@@ -173,10 +173,16 @@ doesn't have is treated as back-fill, not as a changed flight
 
 ## Tagging contrail-gh by version
 
-Every push to contrail-gh's `main` that changes `requirements.txt` — i.e. every
-merged Dependabot pin-bump PR — is checked by `tag-pin.yml` there, which tags the
-merge commit `vX.Y.Z` matching the new pin, but **only for a minor or major bump,
-never a patch-only one.**
+contrail-gh's `tag-pin.yml` tags its `main` with `vX.Y.Z` when the pin in
+`requirements.txt` moves to a new version, but **only for a minor or major bump,
+never a patch-only one.** It runs on two occasions:
+
+- **A person merges the pin bump.** The push to `main` starts it, and the tag
+  appears straight away.
+- **Auto-merge merges the pin bump.** GitHub starts no workflows for a merge its
+  own bot makes with `GITHUB_TOKEN`, so the next daily run adds the tag, or
+  someone starts `tag-pin.yml` by hand. The tag then goes on the latest commit
+  on `main`, which can be later than the bump but pins the same version.
 
 That split is reliable because of how contrail is released:
 `release-please-config.json` sets `bump-minor-pre-major: true` and
