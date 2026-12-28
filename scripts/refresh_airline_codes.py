@@ -15,7 +15,8 @@ table misses.
 
 Ambiguity is dropped rather than guessed. An ICAO code or a name that maps to
 more than one IATA code is omitted and reported, so the live lookup decides
-instead of the table silently picking a side.
+instead of the table silently picking a side. The name is still kept in
+``display_name``, which only labels a code and is never looked up.
 
 Run it by hand when the table looks stale; it needs network, so CI never does:
 
@@ -52,15 +53,19 @@ MAX_ALIASES = 6
 # Both designators are required: a row without an IATA code answers nothing, and
 # a row without an ICAO code cannot serve the Flighty lookup. Names and aliases
 # are aggregated so one carrier is one row.
+#
+# An item whose name is the same in every language often has no English label,
+# only one under "mul", Wikidata's code for "all languages". S7 Airlines is one.
 QUERY = """
 SELECT ?item ?iata ?icao ?dissolved
-       (SAMPLE(?label) AS ?name)
+       (COALESCE(SAMPLE(?label), SAMPLE(?anyLabel)) AS ?name)
        (GROUP_CONCAT(DISTINCT ?alias; separator="|") AS ?aliases)
 WHERE {
   ?item wdt:P229 ?iata ;
         wdt:P230 ?icao .
   OPTIONAL { ?item wdt:P576 ?dissolved }
   OPTIONAL { ?item rdfs:label ?label FILTER(LANG(?label) = "en") }
+  OPTIONAL { ?item rdfs:label ?anyLabel FILTER(LANG(?anyLabel) = "mul") }
   OPTIONAL { ?item skos:altLabel ?altLabel FILTER(LANG(?altLabel) = "en") }
   OPTIONAL { ?item wdt:P1448 ?officialName FILTER(LANG(?officialName) = "en") }
   OPTIONAL { ?item wdt:P1813 ?shortName FILTER(LANG(?shortName) = "en") }
@@ -170,6 +175,7 @@ def build_rows(bindings: list[dict]) -> tuple[list[dict], list[str]]:
             {
                 "iata": best["iata"],
                 "icao": icao,
+                "display_name": best["name"],
                 "name": best["name"],
                 "aliases": "|".join(merged[:MAX_ALIASES]),
             }
@@ -185,6 +191,10 @@ def drop_ambiguous_names(rows: list[dict]) -> list[str]:
     sort first, which is worse than not resolving it: the flight would be priced
     confidently against the wrong airline instead of falling back to a route
     average.
+
+    ``display_name`` is left alone. Going from a code to a name does not have
+    this problem: Wikidata lists "EasyJet" as an alias of easyJet Europe (EC),
+    which makes the name useless for finding a code, but U2 is still easyJet.
     """
     owners: dict[str, set[str]] = defaultdict(set)
     for row in rows:
@@ -222,7 +232,9 @@ def main() -> int:
     # permanently differing from what git stores.
     with open(OUTPUT, "w", newline="\n", encoding="utf-8") as f:
         writer = csv.DictWriter(
-            f, fieldnames=["iata", "icao", "name", "aliases"], lineterminator="\n"
+            f,
+            fieldnames=["iata", "icao", "display_name", "name", "aliases"],
+            lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(rows)

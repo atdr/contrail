@@ -111,6 +111,9 @@ def airline_name(iata: str | None) -> str | None:
     None both for a code the table lacks and for one it holds under more than
     one airline (see ``_one_name``): a reader is better served by the bare code
     than by a confident wrong name. Offline, like the rest of the table.
+
+    Reads ``display_name`` rather than ``name``, which is blank wherever the
+    name is no use for finding a code (see ``scripts/refresh_airline_codes.py``).
     """
     global _NAME_BY_IATA
     if _NAME_BY_IATA is None:
@@ -118,8 +121,8 @@ def airline_name(iata: str | None) -> str | None:
         data = files("contrail.data").joinpath("airline_codes.csv")
         with data.open(newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                if row["name"]:
-                    names.setdefault(row["iata"], set()).add(row["name"])
+                if row["display_name"]:
+                    names.setdefault(row["iata"], set()).add(row["display_name"])
         _NAME_BY_IATA = {code: _one_name(found) for code, found in names.items()}
     if not iata:
         return None

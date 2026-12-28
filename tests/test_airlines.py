@@ -368,6 +368,26 @@ def test_names_that_only_extend_one_brand_name_it():
     assert _one_name({"Lufthansa", "Lufthansa Cargo"}) == "Lufthansa"
 
 
+def test_a_name_too_ambiguous_to_look_up_is_still_shown():
+    """Wikidata lists "EasyJet" as an alias of easyJet Europe (EC), so the name
+    cannot find a code. The code still finds the name."""
+    assert airline_name("U2") == "easyJet"
+    assert AirlineResolver(lookup=False).resolve("easyJet") is None
+
+
+def test_an_airline_named_the_same_in_every_language_is_named():
+    """Wikidata has no English label for S7, only one for all languages."""
+    assert airline_name("S7") == "S7 Airlines"
+
+
+@pytest.mark.parametrize("code", ["BW", "PB"])
+def test_an_airline_that_cannot_be_looked_up_still_counts_as_a_disagreement(code):
+    """BW is Caribbean Airlines as well as Tobago Express, and PB is PAL
+    Airlines as well as Panair do Brasil. Leaving either out would show one
+    airline's flights under the other's name."""
+    assert airline_name(code) is None
+
+
 def test_a_reused_iata_code_gets_no_name():
     """IATA reissues a code once its holder stops flying: AN was Ansett
     Australia and is Andorra Airlines. A row cannot say which, so neither."""

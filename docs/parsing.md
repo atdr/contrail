@@ -64,8 +64,8 @@ PyPI dataset offers one. Two sources, cheapest first:
    two-pass: the whole feed has to be read before any record is built.
 2. **The bundled table** (`src/contrail/data/airline_codes.csv`), generated from
    Wikidata by `scripts/refresh_airline_codes.py` and shipped in the wheel. It
-   carries `iata,icao,name,aliases`, so the same file answers the ICAO lookup
-   Flighty needs.
+   carries `iata,icao,display_name,name,aliases`, so the same file answers the
+   ICAO lookup Flighty needs and names an airline in Passport.
 3. **Wikidata live, property `P229`.** Only for names neither the feed nor the
    table knows. Searching "Iberia" surfaces the Iberian Peninsula first;
    filtering on the presence of a P229 is what disambiguates. Failure is always
@@ -77,6 +77,11 @@ The generator drops ambiguity rather than guessing. A name that maps to two IATA
 codes — "easyJet" covers U2, EC and DS — is blanked, because resolving it to
 whichever sorted first would price a flight confidently against the wrong airline,
 which is worse than not resolving it at all.
+
+Only `name` and `aliases` are blanked, because only they are looked up.
+`display_name` keeps the name for the opposite direction, from a code to a name,
+so Passport still shows U2 as easyJet. A code whose airlines have different
+display names is shown as the bare code.
 
 ## Reading a Flighty export
 

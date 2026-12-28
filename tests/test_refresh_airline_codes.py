@@ -96,24 +96,37 @@ def test_build_rows_prefers_live_carriers_and_filters_aliases():
         {
             "iata": "AA",
             "icao": "ACT",
+            "display_name": "Active Air",
             "name": "Active Air",
             "aliases": "Shared|One|Two|Three|Four|Five",
         },
-        {"iata": "CC", "icao": "NOW", "name": "Current Name", "aliases": ""},
+        {
+            "iata": "CC",
+            "icao": "NOW",
+            "display_name": "Current Name",
+            "name": "Current Name",
+            "aliases": "",
+        },
     ]
 
 
 def test_ambiguous_names_are_removed_without_touching_unique_ones():
     """A prose name owned by several IATA codes must fall back to live lookup,
-    without discarding names and aliases that still resolve uniquely."""
+    without discarding names and aliases that still resolve uniquely, or the
+    name shown for the code."""
     rows = [
-        {"iata": "AA", "name": " Shared Name ", "aliases": "Unique A|Clash||"},
+        {
+            "iata": "AA",
+            "display_name": "Shared Name",
+            "name": " Shared Name ",
+            "aliases": "Unique A|Clash||",
+        },
         {"iata": "BB", "name": "Other", "aliases": "shared name|Clash|Unique B"},
     ]
 
     assert refresh.drop_ambiguous_names(rows) == ["clash", "shared name"]
     assert rows == [
-        {"iata": "AA", "name": "", "aliases": "Unique A"},
+        {"iata": "AA", "display_name": "Shared Name", "name": "", "aliases": "Unique A"},
         {"iata": "BB", "name": "Other", "aliases": "Unique B"},
     ]
 
@@ -127,8 +140,8 @@ def test_main_writes_lf_csv_and_reports_every_kind_of_ambiguity(tmp_path, monkey
     data visible, while capping a potentially long diagnostic list."""
     output = tmp_path / "nested" / "airline_codes.csv"
     rows = [
-        {"iata": "AA", "icao": "AAA", "name": "Alpha", "aliases": "A"},
-        {"iata": "BB", "icao": "BBB", "name": "", "aliases": ""},
+        {"iata": "AA", "icao": "AAA", "display_name": "Alpha", "name": "Alpha", "aliases": "A"},
+        {"iata": "BB", "icao": "BBB", "display_name": "Beta", "name": "", "aliases": ""},
     ]
     dropped_names = [f"ambiguous {number}" for number in range(21)]
     monkeypatch.setattr(refresh, "OUTPUT", output)
