@@ -4,6 +4,7 @@ The rule under test throughout: a flight that hasn't departed is contrail's to
 correct; one that has is left alone.
 """
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -553,6 +554,118 @@ def test_backfill_fills_a_blank_but_never_overwrites():
     assert merged["cabin_class_known"] == "economy"  # a stored value is the only copy
     assert merged["aircraft_type"] == "A320"
     assert changed == ["also_seen_as", "aircraft_type"]
+
+
+def test_an_icao_code_is_filled_in_and_is_not_a_change():
+    """Counting it as a change would let a worse figure replace a better one."""
+    stored = row(emissions_source="exact")
+    fresh = flight(icao_codes={"BA": "BAW"})
+    assert differences(stored, fresh) == []
+    merged = _merge_row(stored, fresh, result("typical_route_average"), "NOW", changed=False)
+    assert merged["carrier_icao_code"] == "BAW"
+    assert merged["emissions_source"] == "exact"
+
+    past, changed = backfill(row(flight_date=PAST), other(icao_codes={"BA": "BAW"}))
+    assert past["carrier_icao_code"] == "BAW"
+    assert "carrier_icao_code" in changed
+
+    # A second source's code for another airline is not this flight's: the
+    # marketing airline's on a codeshare, or a stale one's after a rebooking.
+    other_airline = other(carrier_code="QF", icao_codes={"QF": "QFA"})
+    past, changed = backfill(row(flight_date=PAST), other_airline)
+    assert (past["carrier_icao_code"], changed) == ("", ["also_seen_as"])
+
+    # A source that gives none leaves the stored code alone, and one that names
+    # another airline under the same IATA code corrects it.
+    for icao, expected in ((None, "BAW"), ("SHT", "SHT")):
+        kept = _merge_row(
+            merged,
+            flight(icao_codes={"BA": icao} if icao else {}),
+            result(),
+            "LATER",
+            changed=False,
+        )
+        assert kept["carrier_icao_code"] == expected
+
+
+@pytest.mark.parametrize("icao", ["QFA", None])
+def test_a_flight_that_changes_airline_does_not_keep_the_old_icao_code(icao):
+    stored = row(carrier_icao_code="BAW")
+    moved = flight(carrier_code="QF", icao_codes={"QF": icao} if icao else {})
+    merged = _merge_row(stored, moved, result(), "NOW", changed=True)
+    assert (merged["carrier_code"], merged["carrier_icao_code"]) == ("QF", icao or "")
+
+
+def test_naming_the_operating_airline_keeps_the_icao_code_of_the_same_one():
+    """The feed adding ``operating_carrier_code=BA`` to a BA flight changes a
+    column, not the airline."""
+    stored = row(carrier_icao_code="BAW")
+    named = flight(operating_carrier_code="BA", operating_flight_number="2658")
+    merged = _merge_row(stored, named, result(), "NOW", changed=True)
+    assert (merged["operating_carrier_code"], merged["carrier_icao_code"]) == ("BA", "BAW")
+
+
+@pytest.mark.parametrize(
+    ("feed", "expected"),
+    [
+        ({"carrier_code": "BA"}, "BAW"),
+        ({"carrier_code": "ba"}, "BAW"),
+        # Rebooked onto Qantas since the export was taken.
+        ({"carrier_code": "QF"}, None),
+        # Sold by Iberia, flown by British Airways.
+        ({"carrier_code": "IB", "operating_carrier_code": "BA"}, "BAW"),
+        ({"carrier_code": "BA", "operating_carrier_code": "QF"}, None),
+    ],
+)
+def test_folding_two_sources_keeps_an_icao_code_only_for_the_same_airline(feed, expected):
+    ours = flight(**feed)
+    survivors, _, _ = _collapse(_dedup([ours, other(icao_codes={"BA": "BAW"})]))
+    assert [f.carrier_icao_code for f in survivors.values()] == [expected]
+
+
+def test_a_flighty_flight_found_to_be_flown_by_another_airline_drops_its_icao_code():
+    marketed = other(carrier_code="IB", icao_codes={"IB": "IBE"})
+    ours = flight(carrier_code="IB", operating_carrier_code="BA", operating_flight_number="458")
+    survivors, _, _ = _collapse(_dedup([marketed, ours]))
+    (kept,) = survivors.values()
+    assert (kept.source, kept.operating_carrier_code) == ("flighty_csv", "BA")
+    assert kept.carrier_icao_code is None
+
+
+def test_a_folded_icao_code_waits_for_the_airline_to_be_settled():
+    """The feed calls the flight BA until a third source says QF flies it, and a
+    past row already on QF takes the code whatever the feed calls the flight."""
+    ours = flight()
+    qantas = other(carrier_code="QF", icao_codes={"QF": "QFA"})
+    survivors, _, _ = _collapse(_dedup([ours, qantas]))
+    (kept,) = survivors.values()
+    assert kept.carrier_icao_code is None
+
+    past, _ = backfill(row(flight_date=PAST, carrier_code="QF"), kept)
+    assert past["carrier_icao_code"] == "QFA"
+    assert replace(kept, operating_carrier_code="QF").carrier_icao_code == "QFA"
+
+
+def test_an_unparsed_row_that_parses_keeps_the_icao_code_it_has():
+    """It may have departed, and a past row's code is only ever filled in."""
+    fresh = flight(icao_codes={"BA": "SHT"})
+    for stored, expected in (("BAW", "BAW"), ("", "SHT")):
+        old = row(flight_date=PAST, emissions_source="unparsed", carrier_icao_code=stored)
+        merged = _merge_row(old, fresh, result(), "NOW", changed=True)
+        assert merged["carrier_icao_code"] == expected
+
+
+def test_a_log_without_the_icao_column_does_not_gain_it_blank():
+    old = row()
+    del old["carrier_icao_code"]
+    assert "carrier_icao_code" not in _merge_row(old, flight(), result(), "NOW", changed=False)
+
+
+def test_a_blank_operating_airline_is_no_airline():
+    """A hand edited cell can hold a space, and Passport reads that as blank."""
+    old = row(operating_carrier_code=" ", carrier_icao_code="BAW")
+    merged = _merge_row(old, flight(), result(), "NOW", changed=False)
+    assert merged["carrier_icao_code"] == "BAW"
 
 
 def test_backfilling_a_cabin_changes_what_the_flight_counts_as():

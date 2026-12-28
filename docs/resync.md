@@ -36,6 +36,13 @@ tomorrow, so a flight departing that evening would freeze before it left.
   in, never overwritten. A stored value is either a hand edit or the one source
   that reports it, and in both cases it is the only copy; a warning names the row
   when a re-synced flight had a cabin set.
+- `carrier_icao_code` belongs to the airline the row is priced under,
+  `operating_carrier_code` or else `carrier_code`. A source that states one for
+  that airline corrects it, since QFA and QJE are both QF. A source that states
+  none leaves it alone, unless the airline changes, which clears it. A code
+  stated for another airline is ignored: a stale export can name the airline a
+  flight was booked with before. It is never reported as a changed field,
+  because it prices nothing.
 - Disappearing from the feed marks it `cancelled` rather than deleting it. The
   per-cabin figures stay because TIM will never price a past flight again; only
   `emissions_kg_actual` is cleared, which is the single point that drops it out
@@ -44,25 +51,25 @@ tomorrow, so a flight departing that evening would freeze before it left.
 ## The things a past row will accept
 
 `resync.backfill()` may fill a **blank** `arrival_time`, `cabin_class_known`,
-`aircraft_type` or `flight_reason`, and add to `also_seen_as`, on a row of any
-age. A row's own source may mark it `cancelled` after departure (see below). And
-a departed `unparsed` row with no figures is priced once when its own record,
-matched by key, finally parses (`resync.upgradable()`). That happens wherever a
-source keys a row stably: a TripIt UID, an OpenFlights date and route, a Flighty
-row with no ID. The freeze protects figures and the row has none; it takes the
-route average, as any late discovery does, and keeps anything typed into it by
-hand. A row whose figures were filled in by hand, the README's repair for an
-unparsed row, is not repriced, and neither is one whose flight another row
-already counts (a second source's priced row beside this one's placeholder):
-that would be two figures for one flight. Nothing else in this module touches
-a departed flight.
+`aircraft_type`, `flight_reason` or `carrier_icao_code`, and add to
+`also_seen_as`, on a row of any age. A row's own source may mark it `cancelled`
+after departure (see below). And a departed `unparsed` row with no figures is
+priced once when its own record, matched by key, finally parses
+(`resync.upgradable()`). That happens wherever a source keys a row stably: a
+TripIt UID, an OpenFlights date and route, a Flighty row with no ID. The freeze
+protects figures and the row has none; it takes the route average, as any late
+discovery does, and keeps anything typed into it by hand. A row whose figures
+were filled in by hand, the README's repair for an unparsed row, is not
+repriced, and neither is one whose flight another row already counts (a second
+source's priced row beside this one's placeholder): that would be two figures
+for one flight. Nothing else in this module touches a departed flight.
 
 One correction happens before any of this, as the log is loaded. An `unparsed`
 Flighty row from 0.13 or earlier may hold the airline's ICAO code (`TOM`), and
 `flighty_csv.migrate_carrier_codes()` replaces it with the IATA code (`BY`) that
-every other row uses. The bundled table decides, so it needs no network and no
-export. It changes no figure and no match: an unparsed row is never matched by
-its flight number.
+every other row uses, and moves the ICAO code to `carrier_icao_code`. The
+bundled table decides, so it needs no network and no export. It changes no
+figure and no match: an unparsed row is never matched by its flight number.
 
 Back-filling is safe because it isn't what the freeze protects against. The
 freeze exists for two reasons — absence from a feed is ambiguous for a past

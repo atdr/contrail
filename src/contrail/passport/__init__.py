@@ -159,9 +159,11 @@ def _flight(row: dict, now: datetime) -> dict | None:
         "destination": destination or None,
         "route": route,
         "carrier": carrier,
-        # None where the bundled table lacks the code or holds it under more
-        # than one airline: the page then shows the code alone.
-        "carrierName": airline_name(carrier) if carrier != "Unknown" else None,
+        # None where the bundled table lacks the code, or holds it under more
+        # than one airline and the row has no ICAO code to say which.
+        "carrierName": (
+            airline_name(carrier, row.get("carrier_icao_code")) if carrier != "Unknown" else None
+        ),
         "flight": "".join(
             (
                 (row.get("carrier_code") or "").strip().upper(),

@@ -397,6 +397,26 @@ def test_a_reused_iata_code_gets_no_name():
     assert _one_name({"Air France", "Air Canada"}) is None
 
 
+@pytest.mark.parametrize(
+    ("iata", "icao", "name"),
+    [
+        ("QF", "QFA", "Qantas Airways"),
+        ("LX", " swr ", "Swiss International Air Lines"),
+        ("LX", "CRX", "Crossair"),
+        # One brand keeps its short name.
+        ("BA", "BAT", "British Airways"),
+        # An ICAO code of another airline says nothing about this one.
+        ("QF", "BAW", None),
+        ("BA", "IBE", "British Airways"),
+        ("QF", "ZZZ", None),
+        ("QF", "", None),
+        ("QF", None, None),
+    ],
+)
+def test_an_icao_code_says_which_airline_a_shared_code_is(iata, icao, name):
+    assert airline_name(iata, icao) == name
+
+
 @pytest.mark.parametrize("code", ["", None, "ZZ9"])
 def test_an_unknown_or_blank_iata_code_gets_no_name(code):
     assert airline_name(code) is None

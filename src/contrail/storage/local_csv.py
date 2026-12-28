@@ -39,6 +39,7 @@ CSV_FIELDS = [
     "flight_number",  # e.g. "523"
     "operating_carrier_code",  # who actually flies it; differs on a codeshare
     "operating_flight_number",  # blank when the source doesn't say
+    "carrier_icao_code",  # e.g. "UAL", if the source gives one
     "origin",  # IATA code
     "destination",  # IATA code
     "departure_time",  # ISO 8601 in the origin's timezone; blank for all-day events

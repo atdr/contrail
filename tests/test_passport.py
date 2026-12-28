@@ -149,6 +149,12 @@ def test_the_operating_airline_is_named_where_the_table_can_say_who():
     assert (flight["carrier"], flight["carrierName"]) == ("AA", "American Airlines")
     assert only([row()])["carrierName"] == "British Airways"
     assert only([row(carrier_code="AN")])["carrierName"] is None
+    assert only([row(carrier_code="QF", carrier_icao_code="QFA")])["carrierName"] == (
+        "Qantas Airways"
+    )
+    # On a codeshare the ICAO code may be the marketing airline's, not QF's.
+    codeshare = row(carrier_code="BA", carrier_icao_code="BAW", operating_carrier_code="QF")
+    assert only([codeshare])["carrierName"] is None
     unknown = only([row(carrier_code="")])
     assert (unknown["carrier"], unknown["carrierName"]) == ("Unknown", None)
 

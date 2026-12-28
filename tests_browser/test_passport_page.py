@@ -1181,6 +1181,38 @@ def test_a_chart_bar_opens_the_flights_behind_it(open_passport, page):
     expect(page.locator("#flight-panel-note")).to_have_text("1 without an estimate")
 
 
+def test_an_airline_is_named_only_where_its_flights_agree(open_passport, page):
+    """QF is counted once, under the name its Flighty rows give, though a TripIt
+    row has no name. LX was Crossair and is Swiss: with both in the log, naming
+    the total after either would be wrong, so it stays a bare code."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+
+    def flown(day, carrier, icao, kg):
+        return row(
+            flight_date=day,
+            origin="LHR",
+            destination="JFK",
+            carrier_code=carrier,
+            carrier_icao_code=icao,
+            emissions_kg_actual=kg,
+        )
+
+    page = open_passport(
+        [
+            flown("2026-01-01", "QF", "QFA", "900"),
+            flown("2026-02-01", "QF", "", "800"),
+            flown("2001-01-01", "LX", "CRX", "100"),
+            flown("2026-03-01", "LX", "SWR", "200"),
+        ]
+    )
+    assert page.evaluate("Chart.getChart('carriers').data.labels") == ["Qantas Airways (QF)", "LX"]
+    click_bar(page, "carriers", 0)
+    panel_says(page, "Qantas Airways (QF)", "2 flights")
+    close_panel(page)
+    click_bar(page, "carriers", 1)
+    panel_says(page, "LX", "2 flights")
+
+
 def test_a_see_all_row_opens_its_flights_and_escape_returns_to_it(open_passport):
     """The dialog's rows are buttons, the keyboard's way into a ranking that
     is otherwise drawn on a canvas. The panel opens over the dialog, and

@@ -19,6 +19,7 @@
     countryName,
     countryFlag,
     routeName,
+    carrierLabel,
     flightTags,
   } = Passport.format;
   const {
@@ -423,9 +424,6 @@
     if (showEmpty(sectionOf("drivers-heading"), noneEstimated(rows))) return;
     const priced = pricedCompleted(rows);
     charts.composition("cabins", categoryTotals(priced, "cabin"), "cabin");
-    const carrierNames = new Map(
-      rows.filter((row) => row.carrierName).map((row) => [row.carrier, row.carrierName]),
-    );
     charts.composition("reasons", categoryTotals(priced, "reason"), "reason");
     charts.legend(
       "driver-legend",
@@ -443,7 +441,7 @@
         "All operating airlines",
         "carrier",
         (row) => row.carrier,
-        (code) => (carrierNames.has(code) ? `${carrierNames.get(code)} (${code})` : code),
+        (code) => carrierLabel(data.flights, code),
       ],
       ["aircraft", "All aircraft", "aircraft", (row) => row.aircraft],
       [

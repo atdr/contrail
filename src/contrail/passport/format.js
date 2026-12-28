@@ -122,6 +122,18 @@ Passport.format = (() => {
 
   const routeName = (flight) => `${flight.origin || "?"} → ${flight.destination || "?"}`;
 
+  // An airline as the rankings and panels name it: every flight under the code
+  // counts together, so it is named only if the flights that have a name agree.
+  // Two airlines that used one code at different times leave the code alone.
+  function carrierLabel(flights, code) {
+    const names = new Set(
+      flights
+        .filter((flight) => flight.carrier === code && flight.carrierName)
+        .map((flight) => flight.carrierName),
+    );
+    return names.size === 1 ? `${[...names][0]} (${code})` : code;
+  }
+
   const cssColor = (name) =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -301,6 +313,7 @@ Passport.format = (() => {
     isUnknown,
     unknownLast,
     routeName,
+    carrierLabel,
     cssColor,
     categoryColor,
     byCategory,

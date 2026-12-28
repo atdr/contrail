@@ -162,11 +162,12 @@ and per-hour figures are unchanged, though an entry that mixes domestic flights,
 full, with international ones, which count at half, can show a different average than before.
 Opening an airport or a country lists its flights, each at its full figure, under a total that is
 the same half share the ranking shows. Every other ranking counts a flight once, in full. Operating
-airlines are named from the bundled airline table, or shown by their code alone where that code has
-belonged to more than one airline. The route map uses the Equal Earth projection, which keeps areas
-true, and fits itself to the routes of the chosen year. Line area is a route's CO2e and each airport
-is coloured by its share of the CO2e. Choosing an airport fits the map to its routes; choosing it
-again opens its flights.
+airlines are named from the bundled airline table. Where airlines share a code, the ICAO code in a
+Flighty export says which one is meant; without it, or if your flights under one code were with
+different airlines, the code is shown alone. The route map uses the Equal Earth projection, which
+keeps areas true, and fits itself to the routes of the chosen year. Line area is a route's CO2e and
+each airport is coloured by its share of the CO2e. Choosing an airport fits the map to its routes;
+choosing it again opens its flights.
 
 Every bar, key entry, card, count and map route opens a panel listing
 the flights behind it, which can be sorted and searched, and each flight expands
@@ -283,6 +284,7 @@ removed at 1.0. [docs/config.md](docs/config.md) is the full reference.
 | `flight_date`                                                        | Departure date                                                                                             |
 | `carrier_code` / `flight_number`                                     | e.g. `BA` / `896` — as booked (the marketing flight)                                                       |
 | `operating_carrier_code` / `operating_flight_number`                 | Who actually flies it. Differs from the above on a codeshare, and is what gets priced                      |
+| `carrier_icao_code`                                                  | e.g. `BAW`, if the source gives one. Tells apart airlines that share an IATA code                          |
 | `origin` / `destination`                                             | IATA airport codes                                                                                         |
 | `departure_time`                                                     | Departure as an instant, in the origin's own timezone. Blank for all-day events                            |
 | `arrival_time`                                                       | Arrival as an instant, in the destination's own timezone. Blank when the source does not state one         |
@@ -322,13 +324,15 @@ alone.** Concretely, while `flight_date` is today or later:
 - `cabin_class_known`, `aircraft_type` and `flight_reason` are filled in when
   blank and never overwritten. A stored value is either your own edit or the one
   source that reports it, so it is the only copy.
+- `carrier_icao_code` follows the airline: a source that gives one corrects it,
+  and it is cleared if the flight moves to another airline.
 
 From the day after departure a row is frozen, and only your own edits change it
 — with a few exceptions. If a _second_ source turns out to know a flight already in
 the log, it may fill in a blank `arrival_time`, `cabin_class_known`,
-`aircraft_type` or `flight_reason`, and record its own key in `also_seen_as`.
-That re-prices nothing and re-fetches nothing: arrival only makes scheduled
-duration available, while setting the cabin decides which of the per-cabin
+`aircraft_type`, `flight_reason` or `carrier_icao_code`, and record its own key
+in `also_seen_as`. That re-prices nothing and re-fetches nothing: arrival only
+makes scheduled duration available, while setting the cabin decides which of the per-cabin
 figures the row already holds counts as its actual emissions. It is what lets a
 log built from TripIt over months have its past rows corrected the day you first
 point contrail at a Flighty export. And a source may mark its _own_ past row
@@ -420,7 +424,8 @@ Two details worth knowing:
 
 - Flighty names airlines by ICAO code (`BAW`); TIM wants IATA (`BA`). A table shipped with contrail
   does that offline, falling back to [Wikidata](https://www.wikidata.org) for anything it doesn't
-  know. `"airline_lookup": false` disables only the network fallback.
+  know. `"airline_lookup": false` disables only the network fallback. The ICAO code is kept in
+  `carrier_icao_code`.
 - `PRIVATE` isn't a cabin contrail records. TIM's per-cabin figures describe a seat on a scheduled
   airliner and say nothing useful about a charter, so those rows are left blank and fall back to
   economy — worth correcting by hand if you have a better number.

@@ -48,6 +48,11 @@ class FlightRecord:
     # source. Kept last so adding it does not reinterpret positional arguments
     # passed to older FlightRecord constructors.
     arrival_time: datetime | None = None
+    # ICAO airline codes the sources give, by the IATA code of the airline each
+    # was stated for. Two airlines can share an IATA code but not an ICAO one, so
+    # this is what lets a page name the airline. Two sources of one flight can
+    # name two airlines, so which code applies depends on who operates it.
+    icao_codes: dict[str, str] = field(default_factory=dict)
 
     @property
     def key(self) -> str:
@@ -79,6 +84,11 @@ class FlightRecord:
     def pricing_carrier_code(self) -> str:
         """The carrier to price against: whoever actually operates the flight."""
         return self.operating_carrier_code or self.carrier_code
+
+    @property
+    def carrier_icao_code(self) -> str | None:
+        """The ICAO code of the airline the flight is priced against, if stated."""
+        return self.icao_codes.get(self.pricing_carrier_code.strip().upper())
 
     @property
     def pricing_flight_number(self) -> str:
