@@ -74,7 +74,8 @@ def test_an_airport_with_no_coordinates_has_no_distance():
     measured, and inventing a distance would corrupt the per-kilometre figure."""
     assert great_circle_km("LHR", "ZZZ") is None
     assert only([row(destination="ZZZ")])["distanceKm"] is None
-    assert only([row(destination="ZZZ")])["end"] is None
+    # A code the table lacks is what the page reads as having no location.
+    assert set(build_data([row(destination="ZZZ")], NOW)["airports"]) == {"JFK"}
 
 
 def test_an_airport_with_incomplete_coordinates_is_not_plotted(monkeypatch):
@@ -137,26 +138,56 @@ def test_a_flight_with_no_stated_cabin_is_marked_as_assumed():
     assert flown["cabinKnown"] is True
 
 
-def test_a_route_reads_the_same_flown_either_way():
-    """Otherwise a return trip is two routes and neither shows the real total."""
-    assert only([row()])["route"] == only([row(origin="LHR", destination="JFK")])["route"]
+def test_the_data_holds_each_airport_once():
+    """Flights refer to an airport by its code. Its coordinates and country,
+    repeated on every flight, were about a fifth of the data."""
+    data = build_data([row(), row(origin="LHR", destination="JFK"), row(origin="")], NOW)
+    assert list(data["airports"]) == ["JFK", "LHR"]
+    assert data["airports"]["JFK"]["country"] == "US"
+    assert data["airports"]["JFK"]["lat"] == pytest.approx(40.64, abs=0.01)
+    assert [(flight["origin"], flight["destination"]) for flight in data["flights"]] == [
+        ("JFK", "LHR"),
+        ("LHR", "JFK"),
+        (None, "LHR"),
+    ]
+    # What the page works out for itself is on no flight at all.
+    derived = {"start", "end", "year", "route"}
+    assert all(not derived & set(flight) for flight in data["flights"])
+
+
+def named(rows) -> list[tuple[str, str | None]]:
+    """Each flight's airline code and name, read as the page reads them: the
+    table's name for the code, unless the flight states its own."""
+    data = build_data(rows, NOW)
+    return [
+        (
+            flight["carrier"],
+            flight["carrierName"]
+            if "carrierName" in flight
+            else data["airlines"].get(flight["carrier"]),
+        )
+        for flight in data["flights"]
+    ]
 
 
 def test_the_operating_airline_is_named_where_the_table_can_say_who():
     """The page labels an airline "British Airways (BA)", or the code alone
     where the bundled table holds the code under more than one airline."""
-    flight = only([row(operating_carrier_code="AA")])
-    assert (flight["carrier"], flight["carrierName"]) == ("AA", "American Airlines")
-    assert only([row()])["carrierName"] == "British Airways"
-    assert only([row(carrier_code="AN")])["carrierName"] is None
-    assert only([row(carrier_code="QF", carrier_icao_code="QFA")])["carrierName"] == (
-        "Qantas Airways"
-    )
+    assert named([row(operating_carrier_code="AA")]) == [("AA", "American Airlines")]
+    assert named([row()]) == [("BA", "British Airways")]
+    assert named([row(carrier_code="AN")]) == [("AN", None)]
+    qantas = row(carrier_code="QF", carrier_icao_code="QFA")
+    assert named([qantas]) == [("QF", "Qantas Airways")]
     # On a codeshare the ICAO code may be the marketing airline's, not QF's.
     codeshare = row(carrier_code="BA", carrier_icao_code="BAW", operating_carrier_code="QF")
-    assert only([codeshare])["carrierName"] is None
-    unknown = only([row(carrier_code="")])
-    assert (unknown["carrier"], unknown["carrierName"]) == ("Unknown", None)
+    assert named([codeshare]) == [("QF", None)]
+    assert named([row(carrier_code="")]) == [("Unknown", None)]
+    # One name in the table for the code, and the flight it is not true of
+    # says so, in either order.
+    assert named([qantas, codeshare]) == [("QF", "Qantas Airways"), ("QF", None)]
+    assert named([codeshare, qantas]) == [("QF", None), ("QF", "Qantas Airways")]
+    assert build_data([row(), row()], NOW)["airlines"] == {"BA": "British Airways"}
+    assert all("carrierName" not in flight for flight in build_data([row()], NOW)["flights"])
 
 
 def test_an_unpriced_flight_has_no_figure_rather_than_a_zero():

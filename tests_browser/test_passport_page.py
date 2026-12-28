@@ -113,6 +113,18 @@ def test_a_site_fetches_its_own_files_and_nothing_else(open_passport, page, site
     assert page.locator("#route-map .map-land").get_attribute("d")
 
 
+@pytest.mark.both_formats
+def test_a_route_reads_the_same_flown_either_way(open_passport):
+    """Otherwise a return trip is two routes and neither shows the real total.
+    The page works the route out from its two airports."""
+    page = open_passport()
+    page.locator("[data-ranking=routes]").click()
+    labels = page.locator("#ranking-dialog-list .ranking-label").all_inner_texts()
+    assert labels == ["JFK ↔ LHR", "CDG ↔ LHR"]
+    details = page.locator("#ranking-dialog-list .ranking-details").first
+    expect(details).to_contain_text("Flights 2,")
+
+
 def test_a_site_opened_from_disk_says_it_must_be_served(browser, tmp_path):
     """fetch() refuses file: URLs, so the page explains rather than staying blank."""
     folder = render(fixture_rows(), tmp_path / "passport", NOW, mode="site")
@@ -1216,6 +1228,28 @@ def test_an_airline_is_named_only_where_its_flights_agree(open_passport, page):
     close_panel(page)
     click_bar(page, "carriers", 1)
     panel_says(page, "LX", "2 flights")
+
+
+def test_a_flight_whose_airline_is_not_known_is_not_given_another_s_name(open_passport):
+    """The data holds one name for a code, here QF's from its Flighty row. A
+    flight that states it has none must not take it: QF is several airlines."""
+    page = open_passport(
+        [
+            row(
+                flight_date=day,
+                origin="LHR",
+                destination="JFK",
+                carrier_code="QF",
+                carrier_icao_code=icao,
+            )
+            for day, icao in (("2026-01-01", "QFA"), ("2026-02-01", ""))
+        ]
+    )
+    page.locator("#flight-count").click()
+    for index, operator in enumerate(("QF", "Qantas Airways (QF)")):  # newest first
+        page.locator(".flight-toggle").nth(index).click()
+        fact = page.locator(".flight-facts > div", has_text="Operated by").nth(index)
+        expect(fact).to_have_text(f"Operated by{operator}")
 
 
 def test_a_see_all_row_opens_its_flights_and_escape_returns_to_it(open_passport):
