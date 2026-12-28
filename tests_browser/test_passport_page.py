@@ -31,6 +31,7 @@ VIEWPORTS = {
 # Two airports as the page names them. New York is added because the airport's
 # own name leaves it out.
 LHR = "LHR · London Heathrow Airport"
+CDG = "CDG · Charles de Gaulle International Airport, Paris"
 JFK = "JFK · John F Kennedy International Airport, New York"
 
 
@@ -2052,21 +2053,22 @@ def test_the_flight_list_sorts_and_searches(open_passport):
 def test_an_airport_s_name_is_beside_its_code_and_charts_keep_the_code(open_passport, page):
     """Codes alone sent a reader to look up the less familiar ones. A code the
     bundled data does not have, XXX here, is shown as it is."""
-    page.set_viewport_size(VIEWPORTS["desktop"])
+    page.set_viewport_size(VIEWPORTS["whole"])
     rows = [*fixture_rows(), row(flight_date="2026-07-02", origin="LHR", destination="XXX")]
     rows[-1]["emissions_kg_actual"] = "10"
     page = open_passport(rows)
-    assert page.evaluate("Chart.getChart('airports').data.labels") == ["LHR", "JFK", "CDG", "XXX"]
+    assert ranking_labels(page, "airports") == ["LHR", "JFK", "CDG", "XXX"]
+    text = ranking_text(page, "airports")
+    assert text[0].startswith(f"{LHR}; Flights ") and text[-1].startswith("Flight 1, ")
     airport(page, "JFK").hover()
     assert tooltip_lines(page)[0] == JFK
-    page.locator("#airports").scroll_into_view_if_needed()
-    hover(page, "airports", 0)
+    page.locator("#airports .ranking-row").first.hover()
     assert tooltip_lines(page)[0] == LHR
 
     assert list(ranking_rows(page, "airports")) == [
         LHR,
         JFK,
-        "CDG · Charles de Gaulle International Airport, Paris",
+        CDG,
         "XXX",
     ]
     page.locator("#ranking-dialog-list button").last.click()
@@ -2806,7 +2808,7 @@ def test_the_last_12_months_rescope_the_page_and_survive_a_reload(open_passport)
     assert text(page, "#hero-value") == "310 kg CO₂e"
     assert re.search(r" · [-−]79% vs the 12 months before$", text(page, "#hero-context"))
     assert total(page, "pattern-chart") == 310
-    assert page.evaluate("Chart.getChart('routes').data.labels") == ["JFK ↔ LHR", "CDG ↔ LHR"]
+    assert ranking_labels(page, "routes") == ["JFK ↔ LHR", "CDG ↔ LHR"]
     assert text(page, "#heaviest-total strong") == "JFK → LHR"
     assert text(page, "#quality-total") == "3"
     assert text(page, "#trend-note-label") == "Last 12 months, completed"
@@ -2947,7 +2949,7 @@ def test_the_cabin_split_halves_with_the_flight(open_passport):
     for key in ("airports", "countries"):
         rows = ranking_text(page, key)
         assert len(rows) == 2
-        assert all(line.startswith("Business 500 kg CO₂e; Flight 1, ") for line in rows)
+        assert all("Business 500 kg CO₂e; Flight 1, " in line for line in rows)
 
 
 def test_the_maps_airport_dots_split_a_flight_between_its_ends(open_passport):
@@ -3075,8 +3077,8 @@ def test_one_tooltip_follows_the_pointer_between_bars_charts_and_the_map(open_pa
         "2026": lambda: hover(page, "trend-chart", 1),
         "JFK ↔ LHR": lambda: page.locator("#routes .ranking-row").first.hover(),
         "Business": lambda: page.locator("#cabins-chart > *").last.hover(),
-        "LHR": lambda: page.locator("#airports .ranking-row").first.hover(),
-        "CDG": lambda: airport(page, "CDG").hover(),
+        LHR: lambda: page.locator("#airports .ranking-row").first.hover(),
+        CDG: lambda: airport(page, "CDG").hover(),
     }
     for start, first in stops.items():
         for end, second in stops.items():
