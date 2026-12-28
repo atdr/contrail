@@ -195,7 +195,7 @@ def _flight(row: dict, now: datetime) -> dict | None:
 
 def build_data(rows: list[dict], now: datetime | None = None) -> dict:
     """Reduce storage rows to the facts needed by the offline dashboard."""
-    now = now or datetime.now(UTC)
+    now = (now or datetime.now(UTC)).astimezone(UTC)
     flights = [flight for row in rows if (flight := _flight(row, now)) is not None]
     years = sorted({flight["year"] for flight in flights if flight["year"]}, reverse=True)
     return {
