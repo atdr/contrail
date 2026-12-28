@@ -363,6 +363,16 @@ def test_it_refuses_to_write_a_real_log_into_this_repo(run, monkeypatch):
     assert not folder.exists() and not list(script.ROOT.glob("passports-*"))
 
 
+def test_it_writes_only_to_an_empty_folder_and_keeps_a_new_one_private(run, tmp_path):
+    """A printout left from another run could be opened as if it were this one's."""
+    folder = tmp_path / "out"
+    run("--output-dir", str(folder))
+    if sys.platform != "win32":
+        assert folder.stat().st_mode & 0o077 == 0
+    with pytest.raises(SystemExit, match="is not an empty folder"):
+        run("--output-dir", str(folder))
+
+
 def test_a_missing_log_or_browser_extra_is_explained(run, tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="no log at"):
         run(csv_path=tmp_path / "missing.csv")

@@ -289,7 +289,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("new", help="commit, branch or tag to compare to")
     parser.add_argument("--csv-path", required=True, type=Path, help="the log to build from")
     parser.add_argument(
-        "--output-dir", type=Path, help="where to write (default: a new temporary folder)"
+        "--output-dir", type=Path, help="empty folder to write to (default: a new temporary one)"
     )
     parser.add_argument("--channel", default="chrome", help="browser to use (default: chrome)")
     parser.add_argument("--no-open", action="store_true", help="do not open the results")
@@ -306,9 +306,12 @@ def main() -> int:
     folder = (args.output_dir or Path(tempfile.gettempdir())).resolve()
     if folder.is_relative_to(ROOT):
         raise SystemExit(f"error: {folder} is inside this public repo; choose another --output-dir")
+    # An old result left in place could be opened as if it were this run's.
+    if args.output_dir and folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise SystemExit(f"error: {folder} is not an empty folder; choose another --output-dir")
     commits = {"old": resolve(args.old), "new": resolve(args.new)}
     if args.output_dir:
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     else:
         folder = Path(tempfile.mkdtemp(prefix="passports-", dir=folder))
 
