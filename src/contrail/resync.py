@@ -47,7 +47,7 @@ OPTIONAL_FEED_FIELDS = ("arrival_time",)
 # Fields a source may *fill in* but never overwrite. A stored value may be a
 # source fact or a hand edit, and either way replacing it would be loss rather
 # than a safe correction.
-BACKFILL_FIELDS = ("cabin_class_known", "aircraft_type", "flight_reason")
+BACKFILL_FIELDS = ("cabin_class_known", "aircraft_type", "flight_reason", "carrier_icao_code")
 
 # What makes two entries the same flight, whichever source found them.
 #
@@ -330,6 +330,7 @@ def backfill(row: dict, flight: FlightRecord) -> tuple[dict, list[str]]:
         ("cabin_class_known", flight.cabin_class),
         ("aircraft_type", flight.aircraft_type),
         ("flight_reason", flight.flight_reason),
+        ("carrier_icao_code", flight.carrier_icao_code),
     ):
         if value and not (row.get(field) or "").strip():
             merged[field] = value

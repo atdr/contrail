@@ -429,6 +429,7 @@ def _collapse(
             "cabin_class",
             "aircraft_type",
             "flight_reason",
+            "carrier_icao_code",
             # Whichever record knows who really operates the flight, the survivor
             # has to end up holding it: TIM prices only the operating flight, and
             # a codeshare asked about as booked silently falls to a route average.
@@ -1004,6 +1005,7 @@ def _flight_row(flight: FlightRecord, result, now_iso: str) -> dict:
         "flight_number": flight.flight_number,
         "operating_carrier_code": flight.operating_carrier_code or "",
         "operating_flight_number": flight.operating_flight_number or "",
+        "carrier_icao_code": flight.carrier_icao_code or "",
         "origin": flight.origin,
         "destination": flight.destination,
         "departure_time": flight.departure_time.isoformat() if flight.departure_time else "",
@@ -1034,7 +1036,7 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     """Fold a fresh reading of an upcoming flight into the row already stored.
 
     Two things survive regardless of what the feed says. The back-fill fields
-    (cabin, aircraft, reason) are only ever filled in, never replaced: a stored
+    (cabin, aircraft, reason, ICAO code) are only ever filled in, never replaced: a stored
     value may be a hand edit or a source fact, and either way it is the only
     copy. And a worse emissions figure is refused on an unchanged flight, so a
     transient TIM miss can't downgrade a good number. If the flight's details
@@ -1058,6 +1060,14 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     merged["also_seen_as"] = resync.linked(row, [flight.key, *flight.also_seen])["also_seen_as"]
     for field in resync.BACKFILL_FIELDS:
         merged[field] = row.get(field) or fresh[field]
+    # Unless the airline itself changed: the stored ICAO code then belongs to
+    # the airline the flight is no longer with.
+    if any(
+        (row.get(field) or "") != merged[field]
+        for field in ("carrier_code", "operating_carrier_code")
+        if field in row
+    ):
+        merged["carrier_icao_code"] = fresh["carrier_icao_code"]
     # Keep the source text in step with the details, or a rerouted row reads
     # MAD while its raw_summary still says PFO — and that column is the first
     # thing anyone checks when a row looks wrong.
@@ -1124,6 +1134,7 @@ def _unparsed_row(event: UnparsedEvent, now_iso: str) -> dict:
         "flight_number": partial.get("flight_number") or "",
         "operating_carrier_code": "",
         "operating_flight_number": "",
+        "carrier_icao_code": partial.get("carrier_icao_code") or "",
         "origin": partial.get("origin") or "",
         "destination": partial.get("destination") or "",
         "departure_time": "",

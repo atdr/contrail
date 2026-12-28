@@ -80,8 +80,16 @@ which is worse than not resolving it at all.
 
 Only `name` and `aliases` are blanked, because only they are looked up.
 `display_name` keeps the name for the opposite direction, from a code to a name,
-so Passport still shows U2 as easyJet. A code whose airlines have different
-display names is shown as the bare code.
+so Passport still shows U2 as easyJet.
+
+Where several airlines with different names share an IATA code (QF is Qantas and
+three others), `carrier_icao_code` decides, and only if the table gives that
+airline the same IATA code. A source's ICAO code can belong to the marketing
+airline while Passport names the operating one, and then it says nothing about
+the name. A flight with no usable ICAO code, such as one from TripIt alone, has
+no name of its own. Passport's airline ranking counts by IATA code, so it names
+the code if every named flight under it has the same name, and shows the bare
+code if two airlines are in the log.
 
 ## Reading a Flighty export
 
@@ -92,7 +100,7 @@ need care, all verified against a real export rather than assumed:
   table above. An unresolved code is left as-is and costs an exact figure, not
   the row: the route-average fallback is market-based and needs no carrier code.
   A row that cannot be parsed is converted too, so an airline has one code
-  throughout the log.
+  throughout the log. The ICAO code itself is kept in `carrier_icao_code`.
 - **`Date` is already the local date at the origin**, matching the scheduled gate
   departure on every row of a 261-flight export. No conversion is applied to it.
 - **Times are naive local wall-clock** (`2026-09-02T07:50`), with no offset.

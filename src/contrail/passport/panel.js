@@ -20,6 +20,7 @@ Passport.panel = (() => {
     countryName,
     routeName,
     visualCategory,
+    carrierLabel,
     UNKNOWN,
   } = Passport.format;
   const { QUALITY, completed, upcoming } = Passport.aggregate;
@@ -30,10 +31,6 @@ Passport.panel = (() => {
   let byId = new Map();
   let onClose = () => {};
 
-  const carrierLabel = (code) => {
-    const named = flights.find((flight) => flight.carrier === code && flight.carrierName);
-    return named ? `${named.carrierName} (${code})` : code;
-  };
   const flightLabel = (flight) =>
     `${flight.flight || "Flight"} · ${routeName(flight)} · ${flight.date ? formatDate(flight.date) : "date unknown"}`;
   const flightAt = (value) => byId.get(value);
@@ -62,7 +59,7 @@ Passport.panel = (() => {
     },
     carrier: {
       eyebrow: "Operating airline",
-      label: carrierLabel,
+      label: (code) => carrierLabel(flights, code),
       match: (value) => (f) => f.carrier === value,
     },
     aircraft: { eyebrow: "Aircraft", match: (value) => (f) => f.aircraft === value },

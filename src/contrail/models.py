@@ -48,6 +48,11 @@ class FlightRecord:
     # source. Kept last so adding it does not reinterpret positional arguments
     # passed to older FlightRecord constructors.
     arrival_time: datetime | None = None
+    # The airline's ICAO code, when the source gives one. Two airlines can share
+    # an IATA code but not an ICAO one, so this is what lets a page name the
+    # airline. It is what the source said: on a codeshare that may be either
+    # airline, so a reader checks it against the IATA code before using it.
+    carrier_icao_code: str | None = None
 
     @property
     def key(self) -> str:

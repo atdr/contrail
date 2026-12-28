@@ -56,7 +56,7 @@ USER_AGENT = f"contrail/{__version__} (https://github.com/atdr/contrail)"
 
 _BY_ICAO: dict[str, str] | None = None
 _BY_NAME: dict[str, str] | None = None
-_NAME_BY_IATA: dict[str, str | None] | None = None
+_NAMES: tuple[dict[str, str | None], dict[tuple[str, str], str]] | None = None
 
 
 def _normalize(name: str) -> str:
@@ -105,28 +105,38 @@ def _one_name(names: set[str]) -> str | None:
     return None
 
 
-def airline_name(iata: str | None) -> str | None:
+def airline_name(iata: str | None, icao: str | None = None) -> str | None:
     """The bundled table's name for an IATA airline code, or None.
 
-    None both for a code the table lacks and for one it holds under more than
-    one airline (see ``_one_name``): a reader is better served by the bare code
-    than by a confident wrong name. Offline, like the rest of the table.
+    Where the table holds the code under more than one airline (see
+    ``_one_name``), ``icao`` says which is meant: ``QF`` is four airlines and
+    ``QFA`` is only Qantas. It counts only if the table gives that airline this
+    IATA code, because on a codeshare a row's two codes can belong to two
+    airlines.
+
+    None for a code the table lacks, and for a shared one with no usable ICAO
+    code: a reader is better served by the bare code than by a confident wrong
+    name. Offline, like the rest of the table.
 
     Reads ``display_name`` rather than ``name``, which is blank wherever the
     name is no use for finding a code (see ``scripts/refresh_airline_codes.py``).
     """
-    global _NAME_BY_IATA
-    if _NAME_BY_IATA is None:
+    global _NAMES
+    if _NAMES is None:
+        by_airline: dict[tuple[str, str], str] = {}
         names: dict[str, set[str]] = {}
         data = files("contrail.data").joinpath("airline_codes.csv")
         with data.open(newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 if row["display_name"]:
                     names.setdefault(row["iata"], set()).add(row["display_name"])
-        _NAME_BY_IATA = {code: _one_name(found) for code, found in names.items()}
+                    by_airline[row["iata"], row["icao"]] = row["display_name"]
+        _NAMES = {code: _one_name(found) for code, found in names.items()}, by_airline
     if not iata:
         return None
-    return _NAME_BY_IATA.get(iata.strip().upper())
+    by_iata, by_airline = _NAMES
+    code = iata.strip().upper()
+    return by_iata.get(code) or by_airline.get((code, (icao or "").strip().upper()))
 
 
 def _iata_from_claims(entity: dict) -> str | None:

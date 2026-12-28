@@ -505,6 +505,35 @@ def test_a_duplicate_backfills_the_owning_row(both_sources):
     assert jfk["emissions_kg_actual"] == jfk["emissions_kg_business"] == "300.0"
 
 
+def test_a_log_from_before_the_icao_column_gains_it_once(both_sources):
+    """atdr/contrail#191: the export fills the code on past rows, whoever owns
+    them, and prices nothing again. A second sync then has nothing to write."""
+    path = both_sources / "flight_emissions.csv"
+    run_sync(["sync"])
+    current = read_csv(path)
+    old = [{k: v for k, v in r.items() if k != "carrier_icao_code"} for r in current]
+    for r in old:
+        if (r["source"], r["emissions_source"]) == ("flighty_csv", "unparsed"):
+            r["carrier_code"] = "BAW"  # as 0.13 stored it
+    write_csv(path, old)
+
+    run_sync(["sync"])
+
+    def settled(rows):
+        return [{k: v for k, v in r.items() if k != "sync_timestamp"} for r in rows]
+
+    upgraded = read_csv(path)
+    assert settled(upgraded) == settled(current)
+    jfk = next(r for r in upgraded if r["origin"] == "JFK")
+    assert jfk["source"] == "tripit_ical"
+    assert jfk["carrier_icao_code"]
+    assert all(r["carrier_icao_code"] for r in upgraded if r["source"] == "flighty_csv")
+
+    before = path.read_bytes()
+    run_sync(["sync"])
+    assert path.read_bytes() == before
+
+
 def test_a_duplicate_is_never_priced_again(both_sources):
     run_sync(["sync"])
     assert not [f for f in FakeProvider.seen if f.origin == "JFK" and f.source == "flighty_csv"]

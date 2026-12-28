@@ -555,6 +555,33 @@ def test_backfill_fills_a_blank_but_never_overwrites():
     assert changed == ["also_seen_as", "aircraft_type"]
 
 
+def test_an_icao_code_is_filled_in_and_is_not_a_change():
+    """Counting it as a change would let a worse figure replace a better one."""
+    stored = row(emissions_source="exact")
+    fresh = flight(carrier_icao_code="BAW")
+    assert differences(stored, fresh) == []
+    merged = _merge_row(stored, fresh, result("typical_route_average"), "NOW", changed=False)
+    assert merged["carrier_icao_code"] == "BAW"
+    assert merged["emissions_source"] == "exact"
+
+    past, changed = backfill(row(flight_date=PAST), other(carrier_icao_code="BAW"))
+    assert past["carrier_icao_code"] == "BAW"
+    assert "carrier_icao_code" in changed
+
+    # A source that gives none, or another one, leaves the stored code alone.
+    for icao in (None, "SHT"):
+        kept = _merge_row(merged, flight(carrier_icao_code=icao), result(), "LATER", changed=False)
+        assert kept["carrier_icao_code"] == "BAW"
+
+
+@pytest.mark.parametrize("icao", ["QFA", None])
+def test_a_flight_that_changes_airline_does_not_keep_the_old_icao_code(icao):
+    stored = row(carrier_icao_code="BAW")
+    moved = flight(carrier_code="QF", carrier_icao_code=icao)
+    merged = _merge_row(stored, moved, result(), "NOW", changed=True)
+    assert (merged["carrier_code"], merged["carrier_icao_code"]) == ("QF", icao or "")
+
+
 def test_backfilling_a_cabin_changes_what_the_flight_counts_as():
     """The whole point of the exercise: the per-cabin figures were already
     stored, and the cabin decides which one is the flight's actual emissions."""

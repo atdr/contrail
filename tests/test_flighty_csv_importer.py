@@ -176,6 +176,18 @@ def test_a_row_that_does_not_parse_still_gets_an_iata_code(importer, sample_flig
     assert carrier(unknown) == "ALB"
 
 
+def test_the_icao_code_is_kept_whether_or_not_the_row_parses(importer, sample_flighty_path):
+    def first(**cells):
+        return next(iter(importer.parse(edited(sample_flighty_path, row=1, **cells))))
+
+    assert first(Airline="QFA").carrier_icao_code == "QFA"
+    assert first(Airline="qfa").carrier_icao_code == "QFA"
+    assert first(Airline="QFA", Flight="12A").partial["carrier_icao_code"] == "QFA"
+    # Not the form of an ICAO code, so not stored as one.
+    assert first(Airline="QF").carrier_icao_code is None
+    assert "carrier_icao_code" not in first(Airline="", Flight="12A").partial
+
+
 def test_a_stored_unparsed_row_gets_its_iata_code():
     """Only Flighty's unparsed rows: nothing else was stored with an ICAO code."""
     from contrail.importers.flighty_csv import migrate_carrier_codes
@@ -196,6 +208,7 @@ def test_a_stored_unparsed_row_gets_its_iata_code():
 
     assert [r["carrier_code"] for r in migrated] == ["BY", "BY", "ALB", "", "TOM", "TOM"]
     assert corrected == 1
+    assert [r.get("carrier_icao_code") for r in migrated] == ["TOM", None, None, None, None, None]
     assert rows[0]["carrier_code"] == "TOM"  # the snapshot must still differ
     assert migrate_carrier_codes(migrated) == (migrated, 0)
 

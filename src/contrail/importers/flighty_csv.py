@@ -139,6 +139,11 @@ def arrival_datetime(row: dict, destination: str | None) -> datetime | None:
     return parsed.replace(tzinfo=zone) if parsed and zone and parsed.tzinfo is None else parsed
 
 
+def _icao_code(value: str) -> str | None:
+    """The value if it has the form of an ICAO airline code, three letters."""
+    return value if re.fullmatch(r"[A-Z]{3}", value) else None
+
+
 def cabin_class(value: str) -> str | None:
     return CABIN_CLASSES.get(value.strip().upper())
 
@@ -264,6 +269,7 @@ class FlightyCSVImporter:
             departure_time=departure,
             arrival_time=arrival,
             carrier_code=carrier,
+            carrier_icao_code=_icao_code(icao),
             flight_number=number,
             origin=origin,
             destination=destination,
@@ -290,6 +296,7 @@ class FlightyCSVImporter:
         partial = {
             "flight_date": flight_date,
             "carrier_code": carrier,
+            "carrier_icao_code": _icao_code(_text(row, "Airline").upper()),
             "flight_number": number,
             "origin": origin,
             "destination": destination,
@@ -617,8 +624,9 @@ def migrate_carrier_codes(rows: list[dict]) -> tuple[list[dict], int]:
     """Give stored unparsed rows the IATA airline code a parsed row would have.
 
     0.13 and earlier stored Flighty's ICAO code on a row it could not parse, so
-    Passport counted ``TOM`` and ``BY`` as two airlines. Returns the rows and
-    how many were corrected.
+    Passport counted ``TOM`` and ``BY`` as two airlines. The ICAO code moves to
+    ``carrier_icao_code``, its own column. Returns the rows and how many were
+    corrected.
 
     This reaches departed rows, which a sync otherwise leaves alone. Nothing the
     freeze protects is involved: an unparsed row is never matched by its flight
@@ -633,7 +641,12 @@ def migrate_carrier_codes(rows: list[dict]) -> tuple[list[dict], int]:
         if row.get("source") == FlightyCSVImporter.id and row.get("emissions_source") == "unparsed":
             iata = resolver.resolve_icao(row.get("carrier_code"))
             if iata:
-                row = {**row, "carrier_code": iata}
+                icao = row["carrier_code"].strip().upper()
+                row = {
+                    **row,
+                    "carrier_code": iata,
+                    "carrier_icao_code": row.get("carrier_icao_code") or icao,
+                }
                 corrected += 1
         migrated.append(row)
     return migrated, corrected
