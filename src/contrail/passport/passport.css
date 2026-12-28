@@ -9,10 +9,6 @@
   --chart-grid: light-dark(rgba(100, 112, 104, 0.16), rgba(165, 178, 170, 0.18));
   --forest: light-dark(#123c2c, #1a4d39);
   --teal: light-dark(#087567, #36c8ae);
-  --teal-soft: light-dark(#83d9ca, #167d6e);
-  --gold: light-dark(#f4b744, #ffc85f);
-  --blue: light-dark(#3775b7, #6db0f1);
-  --danger: light-dark(#a43d35, #ff9188);
   --total-value: #0b8071;
   /* One blue in even steps of lightness, each about 1.6:1 against the next in
      light and 1.55:1 in dark, so cabins stacked side by side stay distinct.
@@ -1713,8 +1709,6 @@ footer {
   }
 }
 
-/* The widest controls, "Total CO2e / Avg / km / Avg / hr" and the headline
-   measure, fit a 320px phone only with tighter buttons. */
 /* The widest control (Total CO₂e, Avg / km, Avg / hr) needs room for wider
    fallback fonts too: on Linux Chromium it overflowed by a few pixels at
    320px with padding alone, so the type steps down as well. */
