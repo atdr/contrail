@@ -80,7 +80,7 @@ def test_build_rows_rejects_bad_and_ambiguous_designators():
 def test_build_rows_prefers_live_carriers_and_filters_aliases():
     """A current carrier wins over dissolved records, while designators,
     duplicates, and aliases beyond the cap stay out of the shipped table."""
-    aliases = "Active Air|AA|ACT|Shared|Shared|One|Two|Three|Four|Five|Six|Seven"
+    aliases = "Active Air|AA|ACT|Shared|Shared|" + "|".join(f"Alias {n}" for n in range(1, 13))
     bindings = [
         binding("active", "AA", "ACT", "Active Air", aliases),
         binding("former", "AA", "ACT", "Former Air", "Former Alias", "2020-01-01"),
@@ -98,7 +98,7 @@ def test_build_rows_prefers_live_carriers_and_filters_aliases():
             "icao": "ACT",
             "display_name": "Active Air",
             "name": "Active Air",
-            "aliases": "Shared|One|Two|Three|Four|Five",
+            "aliases": "Shared|" + "|".join(f"Alias {n}" for n in range(1, 12)),
         },
         {
             "iata": "CC",
@@ -164,6 +164,39 @@ def test_main_writes_lf_csv_and_reports_every_kind_of_ambiguity(tmp_path, monkey
     monkeypatch.setattr(refresh, "drop_ambiguous_names", lambda _rows: dropped_names[:1])
     assert refresh.main() == 0
     assert "... and" not in capsys.readouterr().out
+
+
+def test_the_query_reads_names_wikidata_lists_for_all_languages():
+    """atdr/contrail#193: "Delta Airlines" and "KLM Royal Dutch Airlines" are
+    stored under "mul", so asking for English alone loses them."""
+    assert '?altLabel FILTER(LANG(?altLabel) IN ("en", "mul"))' in refresh.QUERY
+
+
+def test_main_reports_names_the_new_table_can_no_longer_look_up(tmp_path, monkeypatch, capsys):
+    """A lost spelling is otherwise invisible: the refresh succeeds and
+    codeshares under that name quietly stop resolving offline."""
+    output = tmp_path / "airline_codes.csv"
+    output.write_text(
+        "iata,icao,display_name,name,aliases\n"
+        "AA,AAA,Alpha,Alpha,Alpha Air|Moved|Kept\n"
+        "BB,BBB,Beta,,\n"
+    )
+    rows = [
+        # A change of case or column is not a lost name.
+        {"iata": "AA", "icao": "AAA", "display_name": "Kept", "name": "KEPT", "aliases": "Alpha"},
+        {"iata": "BB", "icao": "BBB", "display_name": "Beta", "name": "Beta", "aliases": "Moved"},
+    ]
+    monkeypatch.setattr(refresh, "OUTPUT", output)
+    monkeypatch.setattr(refresh, "fetch", lambda: [])
+    monkeypatch.setattr(refresh, "build_rows", lambda _bindings: (rows, []))
+
+    assert refresh.main() == 0
+    report = capsys.readouterr().out
+    assert "2 name(s) the previous table could look up have changed" in report
+    assert "    AA Alpha Air: gone\n    AA Moved: now BB\n" in report
+
+    assert refresh.main() == 0
+    assert "have changed" not in capsys.readouterr().out
 
 
 def test_main_has_no_ambiguity_report_when_nothing_was_dropped(tmp_path, monkeypatch, capsys):

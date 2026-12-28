@@ -647,8 +647,10 @@ also exercises the matching between them, which is the part with no single sourc
 
 `./venv/bin/python scripts/refresh_airline_codes.py` regenerates the bundled airline table from
 Wikidata. Run it from the dev venv — it imports contrail for its version. It needs network, so CI
-never runs it — do it by hand when the table looks stale, and commit the result. Don't hand-edit the
-CSV: fix it upstream in Wikidata and re-run, or the next refresh silently reverts you.
+never runs it — do it by hand when the table looks stale. It lists every name the old table could
+look up that the new one drops or gives to another airline: check those, then commit the result.
+Don't hand-edit the CSV: fix it upstream in Wikidata and re-run, or the next refresh silently reverts
+you.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); releases and the
 changelog are handled by release-please.
