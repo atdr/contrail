@@ -267,15 +267,19 @@ Passport.panel = (() => {
   };
   let opener = null;
 
-  // Lower case without accents, so "zurich" finds Zürich and "tromso" Tromsø.
-  // The letters listed are those that are not a plain letter plus an accent.
+  // Lower case without accents or punctuation, so "zurich" finds Zürich,
+  // "tromso" Tromsø, "st johns" St. John's and "lhr-jfk" the route. The letters
+  // listed are those that are not a plain letter plus an accent.
   const LETTERS = { ø: "o", đ: "d", ð: "d", ł: "l", ı: "i", þ: "th", æ: "ae", œ: "oe", ß: "ss" };
   const plain = (text) =>
     text
       .toLowerCase()
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
-      .replace(/[øđðłıþæœß]/g, (letter) => LETTERS[letter]);
+      .replace(/[øđðłıþæœß]/g, (letter) => LETTERS[letter])
+      .replace(/['’‘`]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
 
   // The plain text a search matches against, made once per flight.
   const searchText = new WeakMap();

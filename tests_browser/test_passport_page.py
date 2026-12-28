@@ -2077,6 +2077,27 @@ def test_the_search_ignores_accents_in_the_name_and_in_the_query(open_passport):
         expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
 
 
+def test_the_search_ignores_punctuation_in_the_name_and_in_the_query(open_passport):
+    """Dinard is Dinard-Pleurtuit in its airport's name and Dinard/Pleurtuit as
+    a city, and only the name is on the page."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination)
+        for destination in ("DNR", "YYT", "JFK")
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, code in (
+        ("Dinard/Pleurtuit", "DNR"),
+        ("dinard pleurtuit", "DNR"),
+        ("St. John's", "YYT"),
+        ("st johns", "YYT"),
+        ("lhr-jfk", "JFK"),
+        ("John F Kennedy", "JFK"),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
+
+
 def name_airport(monkeypatch, code: str, name: str) -> None:
     """Give one bundled airport another name, and a city that name lacks."""
     real = passport.details_for
