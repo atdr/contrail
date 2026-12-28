@@ -16,6 +16,7 @@ import pytest
 from conftest import CSP_REPORT, NOW, fixture_rows, row
 from playwright.sync_api import Page, expect
 
+import contrail.passport as passport
 from contrail.passport import great_circle_km, render
 
 VIEWPORTS = {
@@ -2052,6 +2053,91 @@ def test_an_airport_s_name_is_beside_its_code_and_charts_keep_the_code(open_pass
     facts = page.locator(".flight-facts > div")
     expect(facts.filter(has=page.get_by_text("From", exact=True))).to_have_text(f"From{LHR}")
     expect(facts.filter(has=page.get_by_text("To", exact=True))).to_have_count(0)
+
+
+def test_the_search_ignores_accents_in_the_name_and_in_the_query(open_passport):
+    """The bundled data writes Tromsø and Kraków with accents but Zurich
+    without, so a reader cannot know which to type. ø is a letter of its own
+    rather than an o with an accent, so it is folded separately."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination)
+        for destination in ("TOS", "KRK", "ZRH")
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, code in (
+        ("tromso", "TOS"),
+        ("TROMSØ", "TOS"),
+        ("krakow", "KRK"),
+        ("kraków", "KRK"),
+        ("zurich", "ZRH"),
+        ("Zürich", "ZRH"),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
+
+
+def name_airport(monkeypatch, code: str, name: str) -> None:
+    """Give one bundled airport another name, and a city that name lacks."""
+    real = passport.details_for
+    renamed = {**real(code), "name": name, "city": "Nowhere"}
+    monkeypatch.setattr(
+        passport, "details_for", lambda iata: renamed if iata == code else real(iata)
+    )
+
+
+def test_an_airport_name_that_holds_html_is_shown_as_text(open_passport, page, monkeypatch):
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    name_airport(monkeypatch, "JFK", "<img src=x onerror=alert(1)></script><b>Field</b>")
+    title = "JFK · <img src=x onerror=alert(1)></script><b>Field</b>, Nowhere"
+    page = open_passport(one_flight())
+
+    airport(page, "JFK").hover()
+    assert tooltip_lines(page)[0] == title
+    assert title in ranking_rows(page, "airports")
+    page.locator("#ranking-dialog-list button", has_text="JFK").click()
+    panel_says(page, title, "1 flight")  # a list of one opens with its facts shown
+    fact = page.locator(".flight-facts > div").filter(has=page.get_by_text("To", exact=True))
+    expect(fact).to_have_text(f"To{title}")
+    assert page.locator("body img").count() == 0
+
+
+def test_a_long_airport_name_fits_a_320px_phone(open_passport, page, monkeypatch):
+    """The longest bundled names are about 90 characters, and some hold one
+    long hyphenated word. Each place that shows one wraps it instead."""
+    page.set_viewport_size(VIEWPORTS["narrow"])
+    name = f"{'Abdulaziz' * 5} International Airport (under construction, opening late 2026)"
+    assert len(name) >= 90
+    name_airport(monkeypatch, "JFK", name)
+    page = open_passport(one_flight())
+    fits = "el => el.scrollWidth <= el.clientWidth"
+
+    # Sent to the dot where it is: hovering would scroll to the map first, and
+    # a scroll takes the tooltip down.
+    dot = airport(page, "JFK").locator(".airport-dot")
+    at = dot.bounding_box()
+    dot.dispatch_event("pointermove", {"clientX": at["x"], "clientY": at["y"]})
+    assert tooltip_lines(page)[0] == f"JFK · {name}, Nowhere"
+    tip = page.locator(".chart-tooltip")
+    box = tip.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= VIEWPORTS["narrow"]["width"]
+    assert tip.evaluate(fits)
+
+    page.locator("[data-ranking=airports]").click()
+    entry = page.locator("#ranking-dialog-list .ranking-label", has_text="JFK")
+    expect(entry).to_be_visible()
+    assert entry.evaluate(fits)
+    assert page.locator("#ranking-dialog-list").evaluate(
+        "el => el.parentElement.scrollWidth <= el.parentElement.clientWidth"
+    )
+
+    entry.click()
+    expect(page.locator("#flight-panel-title")).to_contain_text(name)
+    for part in ("#flight-panel-title", ".panel-scroll"):
+        assert page.locator(part).evaluate(fits), part
+    fact = page.locator(".flight-facts > div").filter(has=page.get_by_text("To", exact=True))
+    assert fact.evaluate(fits)
+    assert sideways_scroll(page) <= 0
 
 
 def test_the_phone_sort_select_offers_every_header_order(open_passport, page):
