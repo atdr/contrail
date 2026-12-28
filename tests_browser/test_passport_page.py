@@ -3474,3 +3474,21 @@ def test_printing_an_open_airport_panel_keeps_the_keyboard_s_place(open_passport
     page.pdf(format="A4")
     close_panel(page)
     expect(airport(page, "CDG")).to_be_focused()
+
+
+@pytest.mark.parametrize("redraw", ["print", "scheme"])
+def test_a_redraw_keeps_the_keyboard_s_place_in_a_legend(open_passport, page, redraw):
+    """Both replace the legend's buttons, and closing a panel leaves the
+    keyboard on the one that opened it."""
+    page.emulate_media(color_scheme="light")
+    page = open_passport()
+    page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
+    entry = page.locator("#pattern-legend button").nth(1)
+    entry.focus()
+    entry.evaluate("el => { el.dataset.before = ''; }")
+    if redraw == "print":
+        page.pdf(format="A4")
+    else:
+        page.emulate_media(color_scheme="dark")
+    expect(page.locator("#pattern-legend [data-before]")).to_have_count(0)
+    expect(entry).to_be_focused()

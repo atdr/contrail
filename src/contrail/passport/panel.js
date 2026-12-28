@@ -284,8 +284,9 @@ Passport.panel = (() => {
   let opener = null;
 
   // Where focus returns to. A redraw, for a new colour scheme or for print, can
-  // replace the opener while the panel is open: `home`, the element with an id
-  // that held it, then has a new one for the same flights.
+  // replace an element that has focus, or that opened the panel: `home`, the
+  // element with an id that held it, then has a new one for the same flights.
+  const placeOf = (element) => ({ element, home: element.closest("[id]") });
   function returnTo({ element: back, home }) {
     if (back.isConnected) return back;
     const { openPanel, iata } = back.dataset; // a map's airport has a code only
@@ -597,7 +598,7 @@ Passport.panel = (() => {
     const filter = describe(key);
     if (!filter) return false;
     const dialog = $("flight-panel");
-    if (from && !dialog.open) opener = { element: from, home: from.closest("[id]") };
+    if (from && !dialog.open) opener = placeOf(from);
     if (view.key !== key || view.year !== year || !dialog.open) {
       if (view.key !== key) {
         view.query = "";
@@ -693,5 +694,5 @@ Passport.panel = (() => {
     return filter !== null && (filter.kind !== "flight" || flightAt(filter.value).linkable);
   }
 
-  return { setup, describe, show, hide, linkable };
+  return { setup, describe, show, hide, linkable, placeOf, returnTo };
 })();

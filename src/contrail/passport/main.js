@@ -617,10 +617,17 @@
     });
   }
 
+  // A redraw nobody asked for by a control, so focus can be on what it replaces.
+  function redraw(changed) {
+    const held = panel.placeOf(document.activeElement || document.body);
+    render(changed);
+    if (!held.element.isConnected) panel.returnTo(held)?.focus({ preventScroll: true });
+  }
+
   function drawForPaper(on) {
     charts.setPaper(on);
     map.setPaper(on);
-    render(new Set(["trendBreakdown", "patternBreakdown"]));
+    redraw(new Set(["trendBreakdown", "patternBreakdown"]));
     // Paper shows only the chosen period, which leaves the row nothing to
     // scroll and takes it back to its start.
     if (!on) revealPeriod();
@@ -760,7 +767,7 @@
 
     // Charts read their colours when drawn, so a scheme change while the page
     // is open redraws every section rather than leaving last scheme's ink.
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render());
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
 
     // The browser tells the page as it prints and after. The colours and the
     // rest of the layout are the stylesheet's; this is what is drawn in script.
