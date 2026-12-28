@@ -3449,6 +3449,45 @@ def test_printing_redraws_the_charts_for_paper_and_puts_them_back(open_passport,
     assert year_in_view(page, "2006")
 
 
+# The text each redraw of the yearly chart puts on its canvas from here on.
+RECORD_LABELS = """() => {
+  const { ctx } = Chart.getChart("trend-chart");
+  const draw = ctx.fillText;
+  window.drawn = [];
+  ctx.fillText = function (text, ...rest) {
+    window.drawn.push(text);
+    draw.call(this, text, ...rest);
+  };
+}"""
+
+
+@pytest.mark.parametrize("years", [6, 14, 20, 35])
+def test_paper_names_every_year_and_its_total(open_passport, page, years):
+    """Narrow columns leave out labels, which only the tooltip then gives, and
+    paper has no tooltip."""
+    named = range(2026 - years, 2026)
+    rows = [
+        row(
+            flight_date=f"{year}-03-04",
+            origin="LHR",
+            destination="JFK",
+            emissions_kg_actual=str(1100 + 600 * ((year * 7) % 20)),
+        )
+        for year in named
+    ]
+    totals = {f"{(1100 + 600 * ((year * 7) % 20)) / 1000:g} t" for year in named}
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page = open_passport(rows)
+    page.evaluate(RECORD_LABELS)
+    page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+    page.evaluate("() => { window.drawn = []; Chart.getChart('trend-chart').draw(); }")
+    drawn = page.evaluate("() => window.drawn")
+    assert {str(year) for year in named} <= set(drawn)
+    assert totals <= set(drawn)
+    # Each year once and each total once, beside the axis's own figures.
+    assert sum(text in totals for text in drawn) >= years
+
+
 def test_a_chart_resized_while_printing_stays_sharp(open_passport, page):
     """The browser may resize a chart to the paper after it is redrawn for it."""
     page = open_passport()
