@@ -11,6 +11,7 @@ Passport.panel = (() => {
     formatMassText,
     formatDate,
     formatDuration,
+    periodName,
     MONTHS,
     WEEKDAYS,
     monthOf,
@@ -114,7 +115,7 @@ Passport.panel = (() => {
 
   // The annual trajectory charts every dated flight, flown and booked, in
   // every year, so its key opens its categories in that scope rather than
-  // the chosen year's completed flights: "trend.cabin:Business". Only the
+  // the chosen period's completed flights: "trend.cabin:Business". Only the
   // kinds its key can hold take the prefix.
   const TREND = "trend.";
   const TREND_KINDS = new Set(["cabin", "reason", "upcoming"]);
@@ -250,7 +251,7 @@ Passport.panel = (() => {
   ];
   const COLUMN = Object.fromEntries(COLUMNS.map((column) => [column.key, column]));
 
-  // The panel as last drawn: its filter, the year it was drawn for, its
+  // The panel as last drawn: its filter, the period it was drawn for, its
   // flights, and what the reader has done to the list since.
   const view = {
     key: null,
@@ -504,7 +505,7 @@ Passport.panel = (() => {
     $("flight-panel-kind").textContent =
       filter.definition.scope === "all" || year === null
         ? filter.eyebrow
-        : `${filter.eyebrow} · ${year}`;
+        : `${filter.eyebrow} · ${periodName(year)}`;
     $("flight-panel-title").textContent = filter.label;
     $("flight-panel-count").textContent =
       `${formatNumber(list.length)} flight${list.length === 1 ? "" : "s"}`;

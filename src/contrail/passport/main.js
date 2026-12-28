@@ -4,6 +4,9 @@
   "use strict";
 
   const {
+    LAST_12_MONTHS,
+    periodName,
+    inPeriod,
     formatNumber,
     formatChange,
     pct,
@@ -30,6 +33,7 @@
     upcoming,
     pricedCompleted,
     scoped,
+    previous12Months,
     metricRows,
     aggregateBy,
     rankAll,
@@ -51,8 +55,9 @@
   let flightsById;
 
   // Each key but `panel` is a segmented control: a button with
-  // data-control="<key>" and data-value="<value>" sets it. `year` is null
-  // for all time. `panel` is the open flight panel's filter key, or null.
+  // data-control="<key>" and data-value="<value>" sets it. `year` is a
+  // calendar year, LAST_12_MONTHS, or null for all time. `panel` is the open
+  // flight panel's filter key, or null.
   const DEFAULTS = {
     year: null,
     metric: "total",
@@ -65,15 +70,22 @@
     panel: null,
   };
   const state = { ...DEFAULTS };
-  const parseValue = { year: (value) => (value === "all" ? null : Number(value)) };
+  const parseYear = (value) => (value === LAST_12_MONTHS ? value : Number(value));
+  const parseValue = { year: (value) => (value === "all" ? null : parseYear(value)) };
   const controlValue = (value) => (value === null ? "all" : String(value));
+
+  // The periods to choose from besides all time. With no dated flight there
+  // is no year to show, and nothing in the last 12 months either.
+  const periods = () => (data.years.length ? [LAST_12_MONTHS, ...data.years] : []);
+  const generatedOn = () => data.meta.generatedAt.slice(0, 10);
+  const inScope = (period) => scoped(data.flights, period, generatedOn());
 
   // What each state key may hold, for reading the URL hash: a hash is typed
   // or pasted by hand, so anything else in it is ignored.
   const MEASURES = ["total", "distance", "duration"];
   const BREAKDOWNS = ["total", "cabin", "reason"];
   const ALLOWED = {
-    year: (value) => data.years.includes(Number(value)),
+    year: (value) => periods().includes(parseYear(value)),
     metric: (value) => MEASURES.includes(value),
     pattern: (value) => ["month", "weekday"].includes(value),
     trendBreakdown: (value) => BREAKDOWNS.includes(value),
@@ -114,12 +126,12 @@
     if (completed(rows).length) return null;
     return state.year === null
       ? "No completed flights yet"
-      : `No completed flights in ${state.year}`;
+      : `No completed flights ${inPeriod(state.year)}`;
   }
 
   function noneEstimated(rows) {
     if (pricedCompleted(rows).length) return null;
-    const period = state.year === null ? "" : ` in ${state.year}`;
+    const period = state.year === null ? "" : ` ${inPeriod(state.year)}`;
     return noneCompleted(rows) || `No completed flight${period} has an estimate`;
   }
 
@@ -141,23 +153,26 @@
   }
 
   // "+12% vs 2024" for the chosen year against the one before, or "" when
-  // no year is chosen or either year lacks the figure. The year the page
+  // all time is chosen or either period lacks the figure. The year the page
   // was generated in is still in progress, so its total is compared with
   // the previous year up to the same day ("vs 2025 to date"): against a
   // whole year, every year in progress would read as a fall. Per km and
-  // per hour are rates, fair to compare whole year with part year.
-  function yearOnYear(rows) {
+  // per hour are rates, fair to compare whole year with part year. The last
+  // 12 months are compared with the 12 before them.
+  function periodOnPeriod(rows) {
     if (state.year === null) return "";
+    const generated = generatedOn();
+    const trailing = state.year === LAST_12_MONTHS;
     const previous = state.year - 1;
-    const generated = data.meta.generatedAt.slice(0, 10);
     const toDate = state.metric === "total" && Number(generated.slice(0, 4)) === state.year;
-    const earlier = scoped(data.flights, previous).filter(
-      (flight) => !toDate || flight.date.slice(5) <= generated.slice(5),
-    );
+    const against = trailing ? "the 12 months before" : `${previous}${toDate ? " to date" : ""}`;
+    const earlier = trailing
+      ? previous12Months(data.flights, generated)
+      : inScope(previous).filter((flight) => !toDate || flight.date.slice(5) <= generated.slice(5));
     const before = headline(earlier, state.metric);
     const now = headline(rows, state.metric);
     if (!before || now === null) return "";
-    return ` · ${formatChange((now - before) / before)} vs ${previous}${toDate ? " to date" : ""}`;
+    return ` · ${formatChange((now - before) / before)} vs ${against}`;
   }
 
   // What the total covers: a completed flight with no figure adds nothing to
@@ -181,7 +196,11 @@
     if (!data.flights.length) {
       return "The log has no flights yet. Add some, then regenerate your Passport.";
     }
-    if (!booked.length) return "No flight in the log has a date";
+    if (!booked.length) {
+      return data.years.length
+        ? `No flights ${inPeriod(state.year)}`
+        : "No flight in the log has a date";
+    }
     const flights = `${formatNumber(booked.length)} upcoming flight${booked.length === 1 ? "" : "s"}`;
     if (!priced.length) return `${flights}, with no estimate`;
     const some = priced.length < booked.length ? `${formatNumber(priced.length)} of them ` : "";
@@ -226,7 +245,7 @@
 
     $("hero-value").innerHTML = value;
     $("hero-value").classList.toggle("is-text", !value.includes("<small>"));
-    $("hero-context").textContent = `${context}${yearOnYear(rows)}`;
+    $("hero-context").textContent = `${context}${periodOnPeriod(rows)}`;
     $("flight-count").textContent = formatNumber(completedRows.length);
     // Nothing flown is a true 0 km and 0 h; flights lacking either are not.
     $("distance-total").textContent =
@@ -245,7 +264,7 @@
     });
   }
 
-  function renderTrend() {
+  function renderTrend(rows) {
     const series = yearSeries(data.flights, data.years);
     const nothing = !data.flights.length
       ? "No flights in the log yet"
@@ -256,8 +275,10 @@
     if (showEmpty(sectionOf("trend-heading"), charted ? null : nothing)) return;
     const categories = breakdownCategories(withEmissions(data.flights), state.trendBreakdown);
     // A click on a year chooses it; a click on the chosen year goes back to
-    // all time.
-    charts.trend(series, categories, state.trendBreakdown, state.year, (year) =>
+    // all time. The last 12 months are no one bar, so they dim none.
+    const trailing = state.year === LAST_12_MONTHS;
+    const chosenYear = trailing ? null : state.year;
+    charts.trend(series, categories, state.trendBreakdown, chosenYear, (year) =>
       setState({ year: state.year === year ? null : year }),
     );
     charts.legend("trend-legend", state.trendBreakdown, categories, {
@@ -267,13 +288,19 @@
 
     // With no year chosen, the tile reads the newest year anything was flown
     // in: a year holding only bookings would read zero.
-    const current = state.year
-      ? series.find((item) => item.year === state.year)
-      : series.findLast((item) => withEmissions(completed(item.rows)).length) || series.at(-1);
+    const current = trailing
+      ? {
+          rows,
+          completed: sum(pricedCompleted(rows), "kg"),
+          planned: sum(withEmissions(upcoming(rows)), "kg"),
+        }
+      : state.year
+        ? series.find((item) => item.year === state.year)
+        : series.findLast((item) => withEmissions(completed(item.rows)).length) || series.at(-1);
     const trendUnit = Math.max(current.completed, current.planned) >= 1000 ? "t" : "kg";
     const unpriced = completed(current.rows).length && !pricedCompleted(current.rows).length;
     $("trend-note-label").textContent = state.year
-      ? `${state.year}, completed`
+      ? `${periodName(state.year)}, completed`
       : "Latest year, completed";
     $("trend-note-value").innerHTML = unpriced
       ? "No estimate"
@@ -285,7 +312,9 @@
       ? `Plus ${formatMassText(current.planned, trendUnit)} CO₂e from ${some}upcoming flights.`
       : booked
         ? `No estimate for ${formatNumber(booked)} upcoming flight${booked === 1 ? "" : "s"}.`
-        : "No upcoming impact remains in this period.";
+        : trailing
+          ? `Up to ${formatDate(generatedOn())}.`
+          : "No upcoming impact remains in this period.";
   }
 
   // Draw a ranking's top six and keep the whole list for its dialog.
@@ -561,7 +590,7 @@
     Object.keys(DEFAULTS).forEach((key) => {
       const value = params.get(key);
       if (value === null || !ALLOWED[key](value)) return;
-      patch[key] = key === "year" ? Number(value) : value;
+      patch[key] = key === "year" ? parseYear(value) : value;
     });
     return patch;
   }
@@ -575,7 +604,7 @@
 
   function render(changed = null) {
     syncControls();
-    const rows = scoped(data.flights, state.year);
+    const rows = inScope(state.year);
     SECTIONS.forEach(({ draw, reads }) => {
       if (!changed || reads.some((key) => changed.has(key))) draw(rows);
     });
@@ -586,14 +615,14 @@
     Object.assign(state, patch);
     if (!changed.size) return;
     render(changed);
-    if (changed.has("year")) revealYear();
+    if (changed.has("year")) revealPeriod();
     writeHash();
   }
 
-  // Scrolls the year picker alone, never the page as scrollIntoView() may,
-  // and only for a chosen year that is not wholly in view. It stops short of
-  // the edge so the neighbouring year shows and the row reads as scrollable.
-  function revealYear() {
+  // Scrolls the period picker alone, never the page as scrollIntoView() may,
+  // and only for a chosen period that is not wholly in view. It stops short of
+  // the edge so the neighbouring one shows and the row reads as scrollable.
+  function revealPeriod() {
     const nav = $("periods");
     const view = nav.getBoundingClientRect();
     const box = nav.querySelector('[aria-pressed="true"]').getBoundingClientRect();
@@ -604,7 +633,7 @@
 
   function buildPeriods() {
     const nav = $("periods");
-    [["All time", null], ...data.years.map((year) => [String(year), year])].forEach(
+    [["All time", null], ...periods().map((period) => [periodName(period), period])].forEach(
       ([label, year]) => {
         const button = document.createElement("button");
         button.type = "button";
@@ -634,7 +663,7 @@
     requestAnimationFrame(updateControls);
     // Reports once the row is laid out, then only when its own size changes,
     // so a phone's toolbar resizing the window leaves a scrolled row alone.
-    new ResizeObserver(revealYear).observe(nav);
+    new ResizeObserver(revealPeriod).observe(nav);
   }
 
   function openRanking(key) {
@@ -666,7 +695,7 @@
   // The map's See all: the routes it draws, those of the airport in focus
   // when there is one, as the buttons the map's lines cannot be.
   function openMapRoutes(iata) {
-    const rows = scoped(data.flights, state.year);
+    const rows = inScope(state.year);
     const mapped = rows.filter(
       (flight) =>
         flight.start &&
@@ -692,7 +721,7 @@
     Passport.aggregate.assignIds(data.flights);
     flightsById = new Map(data.flights.map((flight) => [flight.id, flight]));
 
-    // One listener for every segmented control, the year buttons included,
+    // One listener for every segmented control, the period buttons included,
     // and one for everything that opens the flight panel.
     document.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-control]");
@@ -724,7 +753,7 @@
     map.setup(world, openPanel, openMapRoutes);
     panel.setup({ flights: data.flights, onClose: () => setState({ panel: null }) });
     // After the panel knows the flights, which a flight filter is checked
-    // against, and before the year buttons are drawn pressed.
+    // against, and before the period buttons are drawn pressed.
     Object.assign(state, readHash());
     buildPeriods();
     $("generated").textContent =

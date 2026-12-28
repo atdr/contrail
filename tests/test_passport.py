@@ -288,6 +288,12 @@ def test_the_authored_styles_hold_nothing_the_inline_escape_would_corrupt():
     assert "</" not in css
 
 
+def test_the_generated_time_is_stated_in_utc():
+    """The page reads its day from this stamp, to end the last 12 months on."""
+    auckland = datetime.fromisoformat("2026-08-15T00:30:00+12:00")
+    assert build_data([], auckland)["meta"]["generatedAt"] == "2026-08-14T12:30:00+00:00"
+
+
 def test_the_embedded_data_is_what_build_data_produced(tmp_path):
     output = render([row()], tmp_path / "passport.html", NOW)
     assert payload(output.read_text(encoding="utf-8")) == build_data([row()], NOW)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import CSP_REPORT, NOW, fixture_rows, row
@@ -145,7 +145,12 @@ def test_the_hero_and_summary_match_the_fixture(open_passport):
 @pytest.mark.both_formats
 def test_choosing_a_year_rescopes_the_totals_and_charts(open_passport):
     page = open_passport()
-    assert page.locator("#periods button").all_inner_texts() == ["All time", "2026", "2025"]
+    assert page.locator("#periods button").all_inner_texts() == [
+        "All time",
+        "Last 12 months",
+        "2026",
+        "2025",
+    ]
 
     page.get_by_role("button", name="2026", exact=True).click()
     pressed(page, "#periods button:text-is('2026')")
@@ -2464,6 +2469,162 @@ def test_a_departure_moves_the_flight_from_planned_to_completed(open_passport):
     assert text(after, "#flight-count") == "5"
     assert text(after, "#hero-value") == "2.7 t CO₂e"
     assert text(after, "#airport-count") == "5"  # SIN is now flown to
+
+
+# -- the last 12 months --------------------------------------------------------
+
+
+def last_12_months(page: Page) -> None:
+    page.locator("#periods [data-value=last12]").click()
+    pressed(page, "#periods button:text-is('Last 12 months')")
+
+
+@pytest.mark.parametrize(
+    ("today", "too_old", "before", "inside", "booked"),
+    [
+        (
+            "2026-08-14",
+            "2024-08-14",
+            ["2024-08-15", "2025-08-14"],
+            ["2025-08-15", "2026-08-14"],
+            "2026-08-15",
+        ),
+        # Generated on a 29 February, which neither earlier year has.
+        (
+            "2028-02-29",
+            "2026-02-28",
+            ["2026-03-01", "2027-02-28"],
+            ["2027-03-01", "2028-02-29"],
+            "2028-03-01",
+        ),
+        # A 29 February at the start: after the same day, so inside.
+        (
+            "2029-02-28",
+            "2027-02-28",
+            ["2027-03-01", "2028-02-28"],
+            ["2028-02-29", "2029-02-28"],
+            "2029-03-01",
+        ),
+    ],
+)
+def test_the_last_12_months_start_and_end_on_the_right_days(
+    open_passport, today, too_old, before, inside, booked
+):
+    """#168. A flight at each edge of the period and of the 12 months before
+    it. A day out at any edge moves a flight, and so the total or the change."""
+
+    def flown(day: str, kg: str) -> dict:
+        return row(
+            flight_date=day,
+            origin="LHR",
+            destination="CDG",
+            departure_time=f"{day}T08:00:00+00:00",
+            emissions_kg_actual=kg,
+        )
+
+    rows = [
+        flown(too_old, "5000"),
+        *(flown(day, "100") for day in before),
+        *(flown(day, "150") for day in inside),
+        flown(booked, "5000"),
+    ]
+    page = open_passport(rows, datetime.fromisoformat(f"{today}T12:00:00+00:00"))
+    last_12_months(page)
+    assert text(page, "#hero-value") == "300 kg CO₂e"
+    assert text(page, "#hero-context") == (
+        "Passenger emissions across 2 completed flights · +50% vs the 12 months before"
+    )
+    assert text(page, "#planned-total") == "0 kg CO₂e"
+
+
+def test_the_last_12_months_count_a_flight_that_left_on_tomorrows_date(open_passport):
+    """At 20:00 UTC it is already the 15th in Auckland. A flight that has left
+    there is flown, whatever its date; a booking for the 15th is not."""
+    rows = [
+        row(
+            flight_date="2026-08-15",
+            origin="AKL",
+            destination="SYD",
+            departure_time="2026-08-15T06:00:00+12:00",
+            emissions_kg_actual="150",
+        ),
+        row(flight_date="2026-08-15", origin="LHR", destination="JFK", emissions_kg_actual="500"),
+    ]
+    page = open_passport(rows, datetime(2026, 8, 14, 20, tzinfo=UTC))
+    last_12_months(page)
+    assert text(page, "#hero-value") == "150 kg CO₂e"
+    assert text(page, "#planned-total") == "0 kg CO₂e"
+
+
+@pytest.mark.both_formats
+def test_the_last_12_months_rescope_the_page_and_survive_a_reload(open_passport):
+    """The trajectory draws calendar years, so it dims none of them; its note,
+    every other section, the map and the panel follow the period."""
+    page = open_passport()
+    last_12_months(page)
+    page.locator("#map-list").click()
+    page.locator("#ranking-dialog-list button").first.click()
+    panel_says(page, "JFK ↔ LHR", "1 flight")
+    assert "year=last12" in page.evaluate("location.hash")
+
+    page.reload(wait_until="networkidle")
+    panel_says(page, "JFK ↔ LHR", "1 flight")
+    expect(page.locator("#flight-panel-kind")).to_have_text("Route · Last 12 months")
+    close_panel(page)
+    pressed(page, "#periods button:text-is('Last 12 months')")
+    assert text(page, "#hero-value") == "310 kg CO₂e"
+    assert re.search(r" · [-−]79% vs the 12 months before$", text(page, "#hero-context"))
+    assert total(page, "pattern-chart") == 310
+    assert page.evaluate("Chart.getChart('routes').data.labels") == ["JFK ↔ LHR", "CDG ↔ LHR"]
+    assert text(page, "#heaviest-total strong") == "JFK → LHR"
+    assert text(page, "#quality-total") == "3"
+    assert text(page, "#trend-note-label") == "Last 12 months, completed"
+    assert text(page, "#trend-note-value") == "310 kg CO₂e"
+    fills = page.evaluate("Chart.getChart('trend-chart').data.datasets[0].backgroundColor")
+    assert fills == ["#0b8071", "#0b8071"]
+
+    click_bar(page, "trend-chart", 0)
+    pressed(page, "#periods button:text-is('2025')")
+    assert text(page, "#hero-value") == "1.5 t CO₂e"
+
+
+def test_an_empty_last_12_months_says_so(open_passport):
+    """Unlike a year, this period can hold no flights at all. The map lets go
+    of an airport it no longer shows, and an open panel says it is empty."""
+    rows = [
+        row(flight_date="2022-03-01", origin="LHR", destination="CDG", emissions_kg_actual="100"),
+        row(flight_date="2027-03-01", origin="LHR", destination="JFK", emissions_kg_actual="300"),
+    ]
+    page = open_passport(rows)
+    airport(page, "CDG").click()
+    expect(page.locator("#map-focus")).to_be_visible()
+    click_bar(page, "routes", 0)
+    panel_says(page, "CDG ↔ LHR", "1 flight")
+
+    # The panel covers the picker, so the period changes by the address.
+    page.evaluate("location.hash += '&year=last12'")
+    panel_says(page, "CDG ↔ LHR", "0 flights")
+    expect(page.locator("#flight-panel-empty")).to_have_text("No flights in this period.")
+    close_panel(page)
+    assert text(page, "#hero-value") == "No completed flights"
+    assert text(page, "#hero-context") == "No flights in the last 12 months"
+    for section in ["patterns", "extremes", "drivers", "quality"]:
+        empty = page.locator(f"section[aria-labelledby={section}-heading] > .empty")
+        expect(empty).to_have_text("No completed flights in the last 12 months")
+    expect(page.locator("#map-focus")).to_be_hidden()
+    expect(page.locator("#map-caption-text")).to_have_text("No priced routes in this period")
+    assert text(page, "#trend-note-value") == "0 kg CO₂e"
+
+    # Let go of, not only hidden: the airport is not back in focus with its routes.
+    page.locator("#periods [data-value=all]").click()
+    expect(airport(page, "CDG")).to_be_visible()
+    expect(page.locator("#map-focus")).to_be_hidden()
+
+
+@pytest.mark.parametrize("flights", [0, 1], ids=["empty", "undated"])
+def test_a_log_with_no_dated_flight_offers_all_time_alone(open_passport, flights):
+    page = open_passport([row(flight_date="", origin="SIN", destination="LHR")] * flights)
+    assert page.locator("#periods button").all_inner_texts() == ["All time"]
 
 
 # -- a flight's CO2e is split between its two ends -----------------------------
