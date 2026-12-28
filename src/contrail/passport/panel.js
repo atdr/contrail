@@ -310,29 +310,67 @@ Passport.panel = (() => {
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
 
-  // The plain text a search matches against, made once per flight.
+  // The plain text a search matches against, made once per flight: `any` for a
+  // plain word, and one for each operator. Each starts and ends with a space, so
+  // that a word can be looked for whole.
   const searchText = new WeakMap();
-  function haystack(flight) {
+  function searchable(flight) {
     if (!searchText.has(flight)) {
-      searchText.set(
-        flight,
-        plain(
-          [
-            flight.flight,
-            flight.route,
-            routeName(flight),
-            flight.start?.name,
-            flight.end?.name,
-            flight.carrier,
-            flight.carrierName,
-            flight.aircraft,
-          ]
-            .filter(Boolean)
-            .join(" "),
+      const text = (...parts) => ` ${plain(parts.filter(Boolean).join(" "))} `;
+      searchText.set(flight, {
+        any: text(
+          flight.flight,
+          flight.route,
+          routeName(flight),
+          flight.start?.name,
+          flight.end?.name,
+          flight.carrier,
+          flight.carrierName,
+          flight.aircraft,
         ),
-      );
+        airline: text(flight.carrier, flight.carrierName),
+        from: text(flight.origin, flight.start?.name),
+        to: text(flight.destination, flight.end?.name),
+        aircraft: text(flight.aircraft),
+      });
     }
     return searchText.get(flight);
+  }
+
+  // What each operator looks for. An airline or an airport is a whole code or
+  // whole words of a name, whatever is typed, so "airline:ba" is never Air
+  // Baltic. An aircraft is the start of a word, so "a320" has the A320neo too.
+  const OPERATORS = {
+    airline: (text, value) => text.airline.includes(` ${value} `),
+    from: (text, value) => text.from.includes(` ${value} `),
+    to: (text, value) => text.to.includes(` ${value} `),
+    airport: (text, value) => OPERATORS.from(text, value) || OPERATORS.to(text, value),
+    aircraft: (text, value) => text.aircraft.includes(` ${value}`),
+  };
+  const OPERATOR = `(?:${Object.keys(OPERATORS).join("|")}):`;
+  // One term: an operator if there is one, then words in quotes or one word. A
+  // phone may put a space after the colon. The last quote may not be typed yet.
+  const TERM = new RegExp(
+    `(${OPERATOR})?\\s*(?:"([^"]*)"?|(?!${OPERATOR})(\\S+))|${OPERATOR}`,
+    "gi",
+  );
+
+  // A query as the tests a flight has to pass. Words are split before they are
+  // made plain: "787-8" is one term, not "787" and an 8 found anywhere. An
+  // operator with nothing after it asks for nothing yet.
+  function parse(query) {
+    return [...query.replace(/[“”„«»]/g, '"').matchAll(TERM)]
+      .map(([, operator, quoted, word]) => ({
+        operator: operator?.slice(0, -1).toLowerCase(),
+        value: plain(quoted ?? word ?? ""),
+      }))
+      .filter(({ value }) => value)
+      .map(({ operator, value }) => ({
+        whole: Boolean(operator) && operator !== "aircraft",
+        test: operator
+          ? (text) => OPERATORS[operator](text, value)
+          : (text) => text.any.includes(value),
+      }));
   }
 
   const missing = (value) => value === null || value === undefined;
@@ -524,11 +562,8 @@ Passport.panel = (() => {
   }
 
   function drawRows() {
-    // Split first: "787-8" is one term, not "787" and an 8 found anywhere.
-    const terms = view.query.split(/\s+/).map(plain).filter(Boolean);
-    const shown = terms.length
-      ? view.list.filter((flight) => terms.every((term) => haystack(flight).includes(term)))
-      : view.list.slice();
+    const terms = parse(view.query);
+    const shown = view.list.filter((flight) => terms.every(({ test }) => test(searchable(flight))));
     shown.sort(compare(COLUMN[view.sort], view.direction));
     const fragment = document.createDocumentFragment();
     shown.forEach((flight) => {
@@ -537,8 +572,11 @@ Passport.panel = (() => {
     $("flight-panel-rows").replaceChildren(fragment);
     const empty = $("flight-panel-empty");
     empty.hidden = shown.length > 0;
+    const whole = terms.some((term) => term.whole)
+      ? " An airline or airport after a colon needs its code or whole words of its name."
+      : "";
     empty.textContent = view.list.length
-      ? "No flights match that search."
+      ? `No flights match that search.${whole}`
       : "No flights in this period.";
     $("flight-panel-status").textContent =
       terms.length && view.list.length ? `Showing ${shown.length} of ${view.list.length}` : "";
@@ -588,6 +626,7 @@ Passport.panel = (() => {
     $("flight-panel-figures").hidden = !parts.length;
     // A list of one needs neither search nor sorting.
     $("flight-panel-tools").hidden = list.length < 2;
+    $("flight-panel-hint").hidden = list.length < 2;
   }
 
   // Show the panel for `key` over `rows`, the chosen period's flights.

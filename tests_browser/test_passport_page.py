@@ -2150,6 +2150,79 @@ def test_a_search_for_a_hyphenated_type_keeps_it_in_one_piece(open_passport):
         )
 
 
+def test_search_operators_narrow_a_word_to_one_thing(open_passport):
+    """ "ba" alone finds Barcelona as well as British Airways."""
+    page = open_passport(
+        [
+            row(
+                flight_date="2026-05-01",
+                origin=origin,
+                destination=destination,
+                carrier_code=carrier,
+                aircraft_type=kind,
+            )
+            for origin, destination, carrier, kind in (
+                ("LHR", "JFK", "BA", "Boeing 787-8"),
+                ("JFK", "LHR", "AA", "Boeing 787-9"),
+                ("LHR", "BCN", "VY", "Airbus A320neo"),
+                ("RIX", "ZRH", "BT", "Airbus A320"),
+            )
+        ]
+    )
+    page.locator("#flight-count").click()
+    ba, aa, vy, bt = "LHR → JFK", "JFK → LHR", "LHR → BCN", "RIX → ZRH"
+    for query, routes in (
+        ("ba", [ba, vy, bt]),
+        ("airline:ba", [ba]),
+        ("Airline:BA", [ba]),
+        ('airline:"british airways"', [ba]),
+        ("airline:airways", [ba]),
+        ("airline:brit", []),
+        ("from:lhr", [ba, vy]),
+        ("to:lhr", [aa]),
+        ("airport:lhr", [ba, aa, vy]),
+        ('from:lhr to:"new york"', [ba]),
+        ("to:“New York”", [ba]),  # as a phone's keyboard types them
+        ("from: lhr airline: ba", [ba]),
+        ("airport:zürich", [bt]),
+        ("aircraft:787-8", [ba]),
+        ("aircraft:787", [ba, aa]),
+        ("aircraft:a320", [vy, bt]),
+        ("barcelona airline:vy", [vy]),
+        ('"new york john"', []),
+        ("airline:", [ba, aa, vy, bt]),
+        ('airline:"', [ba, aa, vy, bt]),
+        ("from: to:lhr", [aa]),
+        ("plane:787", []),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        shown = page.locator("#flight-panel-rows .cell-route").all_text_contents()
+        assert sorted(shown) == sorted(routes), query
+
+
+def test_an_operator_that_finds_nothing_says_it_needs_a_whole_word(open_passport):
+    page = open_passport()
+    page.locator("#flight-count").click()
+    empty = page.locator("#flight-panel-empty")
+    page.locator("#flight-panel-search").fill("zzz")
+    expect(empty).to_have_text("No flights match that search.")
+    page.locator("#flight-panel-search").fill("airport:heathro")
+    expect(empty).to_contain_text("whole words of its name")
+
+
+@pytest.mark.parametrize("viewport", VIEWPORTS)
+def test_the_search_shows_an_example_of_each_kind_of_operator(open_passport, page, viewport):
+    page.set_viewport_size(VIEWPORTS[viewport])
+    page = open_passport()
+    page.locator("#flight-count").click()
+    hint = page.locator("#flight-panel-hint")
+    expect(hint).to_be_visible()
+    expect(page.locator("#flight-panel-search")).to_have_accessible_description(
+        hint.inner_text().replace("\n", " ")
+    )
+    assert hint.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
 def name_airport(monkeypatch, code: str, name: str) -> None:
     """Give one bundled airport another name, and a city that name lacks."""
     real = passport.details_for
