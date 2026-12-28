@@ -50,8 +50,8 @@ class FlightRecord:
     arrival_time: datetime | None = None
     # The airline's ICAO code, when the source gives one. Two airlines can share
     # an IATA code but not an ICAO one, so this is what lets a page name the
-    # airline. It is what the source said: on a codeshare that may be either
-    # airline, so a reader checks it against the IATA code before using it.
+    # airline. It goes with ``pricing_carrier_code``, so it is never copied to a
+    # record or row whose airline is another one.
     carrier_icao_code: str | None = None
 
     @property

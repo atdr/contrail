@@ -321,10 +321,11 @@ alone.** Concretely, while `flight_date` is today or later:
   mistaken cancellation would otherwise destroy them permanently. Only
   `emissions_kg_actual` is cleared, which is what drops it out of any total. If
   it reappears, it is restored automatically.
-- `cabin_class_known`, `aircraft_type`, `flight_reason` and `carrier_icao_code`
-  are filled in when blank and never overwritten. A stored value is either your
-  own edit or the one source that reports it, so it is the only copy. The
-  exception is a flight that changes airline, whose ICAO code changes with it.
+- `cabin_class_known`, `aircraft_type` and `flight_reason` are filled in when
+  blank and never overwritten. A stored value is either your own edit or the one
+  source that reports it, so it is the only copy.
+- `carrier_icao_code` follows the airline: a source that gives one corrects it,
+  and it is cleared if the flight moves to another airline.
 
 From the day after departure a row is frozen, and only your own edits change it
 — with a few exceptions. If a _second_ source turns out to know a flight already in

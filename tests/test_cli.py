@@ -506,8 +506,8 @@ def test_a_duplicate_backfills_the_owning_row(both_sources):
 
 
 def test_a_log_from_before_the_icao_column_gains_it_once(both_sources):
-    """atdr/contrail#191: the export fills the code on past rows, whoever owns
-    them, and prices nothing again. A second sync then has nothing to write."""
+    """atdr/contrail#191: the export fills the code on past rows and prices
+    nothing again. A second sync then has nothing to write."""
     path = both_sources / "flight_emissions.csv"
     run_sync(["sync"])
     current = read_csv(path)
@@ -526,7 +526,8 @@ def test_a_log_from_before_the_icao_column_gains_it_once(both_sources):
     assert settled(upgraded) == settled(current)
     jfk = next(r for r in upgraded if r["origin"] == "JFK")
     assert jfk["source"] == "tripit_ical"
-    assert jfk["carrier_icao_code"]
+    # The feed calls this one XX, so the export's code is another airline's.
+    assert jfk["carrier_icao_code"] == ""
     assert all(r["carrier_icao_code"] for r in upgraded if r["source"] == "flighty_csv")
 
     before = path.read_bytes()
@@ -1608,6 +1609,48 @@ def test_a_departed_row_its_source_cancels_absorbs_no_unparsed_event():
     assert plan.unparsed_links == []
 
 
+def charter(source="flighty_csv", **partial):
+    event = unparsed_event(source=source, source_id="c")
+    event.partial.update({"carrier_code": "QF", "carrier_icao_code": "QFA", **partial})
+    return event
+
+
+def test_an_unparsed_event_gives_the_flight_it_repeats_its_icao_code():
+    """Copilot on atdr/contrail#197: the export covers the flight, whether or
+    not its number can be read."""
+    row = stored(source="tripit_ical", carrier_code="QF")
+    assert reconcile([row], [], [charter()], FROZEN_NOW).icao_fills == [(row, "QFA")]
+
+    # Its own row, one with a code already, and one for another airline.
+    own = {**row, "source": "flighty_csv", "source_id": "c", "emissions_source": "unparsed"}
+    assert reconcile([own], [], [charter()], FROZEN_NOW).icao_fills == [(own, "QFA")]
+    for other in ({"carrier_icao_code": "QJE"}, {"carrier_code": "BA"}):
+        assert reconcile([{**row, **other}], [], [charter()], FROZEN_NOW).icao_fills == []
+
+
+def test_an_unparsed_event_names_the_airline_an_open_row_moves_to():
+    """The feed moves the flight to Qantas on the run that also reads the event,
+    so the code goes with this run's record, not with the row as stored."""
+    moved = replace(record(source_id="stored"), flight_date=date(2026, 9, 21), carrier_code="QF")
+    plan = reconcile([upcoming(carrier_code="BA")], [moved], [charter()], FROZEN_NOW)
+    assert plan.icao_fills == []
+    assert moved.carrier_icao_code == "QFA"
+
+
+@pytest.mark.parametrize(("carrier", "expected"), [("QF", "QFA"), ("BA", None)])
+def test_an_unparsed_event_gives_a_flight_the_same_run_adds_its_icao_code(carrier, expected):
+    day = date(2026, 9, 21)
+    parsed = replace(record(source_id="t"), flight_date=day, carrier_code=carrier)
+    reconcile([], [parsed], [charter()], FROZEN_NOW)
+    assert parsed.carrier_icao_code == expected
+
+    first = unparsed_event(source="tripit_ical", source_id="t")
+    first.partial["carrier_code"] = carrier
+    plan = reconcile([], [], [first, charter()], FROZEN_NOW)
+    assert plan.new_unparsed == [first]
+    assert first.partial.get("carrier_icao_code") == expected
+
+
 def write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
@@ -2582,3 +2625,28 @@ def test_a_survivor_keeps_what_the_record_it_folds_was_also_seen_as():
     survivors, _, _ = _collapse(keyed(tripit, flighty))
 
     assert survivors[tripit.key].also_seen == ["flighty_csv:row:x", "flighty_csv:uuid-1"]
+
+
+def test_a_hand_corrected_unparsed_row_gains_its_icao_code_once(env, monkeypatch, tmp_path, capsys):
+    """A row 0.13 could not parse, whose airline its owner has corrected to IATA
+    by hand, so the migration that moves an ICAO code finds none to move."""
+    flight = {**next(csv.DictReader(FIXTURE_FLIGHTY.open())), "Airline": "QFA", "Flight": "12A"}
+    export = tmp_path / "flighty.csv"
+    write_csv(export, [flight])
+    monkeypatch.setenv("FLIGHTY_CSV_PATH", str(export))
+    monkeypatch.delenv("TRIPIT_ICAL_URL")
+    path = env / "flight_emissions.csv"
+    run_sync(["sync"])
+    (stored_row,) = read_csv(path)
+    assert (stored_row["carrier_code"], stored_row["carrier_icao_code"]) == ("QF", "QFA")
+    write_csv(path, [{**stored_row, "carrier_icao_code": "", "emissions_kg_economy": "50.0"}])
+    capsys.readouterr()
+
+    run_sync(["sync"])
+    assert "1 stored flight(s) gained an ICAO airline code" in capsys.readouterr().out
+    (filled,) = read_csv(path)
+    assert (filled["carrier_icao_code"], filled["emissions_kg_economy"]) == ("QFA", "50.0")
+
+    before = path.read_bytes()
+    run_sync(["sync"])
+    assert path.read_bytes() == before

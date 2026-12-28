@@ -32,12 +32,17 @@ tomorrow, so a flight departing that evening would freeze before it left.
   two endpoints that describe no single flight.
 - It is re-priced on every run — see [emissions.md](emissions.md) for why even an
   `exact` figure is worth re-asking.
-- `cabin_class_known`, `aircraft_type`, `flight_reason` and `carrier_icao_code`
-  are only ever filled in, never overwritten. A stored value is either a hand
-  edit or the one source that reports it, and in both cases it is the only copy;
-  a warning names the row when a re-synced flight had a cabin set. The one
-  exception is a flight whose airline changes: the stored ICAO code belongs to
-  the old airline, so it is replaced, or blanked if the source gives none.
+- `cabin_class_known`, `aircraft_type` and `flight_reason` are only ever filled
+  in, never overwritten. A stored value is either a hand edit or the one source
+  that reports it, and in both cases it is the only copy; a warning names the row
+  when a re-synced flight had a cabin set.
+- `carrier_icao_code` belongs to the airline the row is priced under,
+  `operating_carrier_code` or else `carrier_code`. A source that states one for
+  that airline corrects it, since QFA and QJE are both QF. A source that states
+  none leaves it alone, unless the airline changes, which clears it. A code
+  stated for another airline is ignored: a stale export can name the airline a
+  flight was booked with before. It is never reported as a changed field,
+  because it prices nothing.
 - Disappearing from the feed marks it `cancelled` rather than deleting it. The
   per-cabin figures stay because TIM will never price a past flight again; only
   `emissions_kg_actual` is cleared, which is the single point that drops it out

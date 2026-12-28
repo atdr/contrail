@@ -424,12 +424,15 @@ def _collapse(
         for alias in (flight.key, *flight.also_seen):
             if alias != winner.key and alias not in winner.also_seen:
                 winner.also_seen.append(alias)
+        icao_codes = [
+            (entry.pricing_carrier_code.upper(), entry.carrier_icao_code)
+            for entry in (winner, flight)
+        ]
         for field in (
             "arrival_time",
             "cabin_class",
             "aircraft_type",
             "flight_reason",
-            "carrier_icao_code",
             # Whichever record knows who really operates the flight, the survivor
             # has to end up holding it: TIM prices only the operating flight, and
             # a codeshare asked about as booked silently falls to a route average.
@@ -438,6 +441,16 @@ def _collapse(
         ):
             if getattr(winner, field) is None and getattr(flight, field) is not None:
                 setattr(winner, field, getattr(flight, field))
+        # After the loop, which may have changed who operates the flight. An ICAO
+        # code stated for another airline is not this one's.
+        winner.carrier_icao_code = next(
+            (
+                icao
+                for carrier, icao in icao_codes
+                if icao and carrier == winner.pricing_carrier_code.upper()
+            ),
+            None,
+        )
         # Only reached when the two agree they are one flight, so a stated
         # cancellation from either is about this flight and has to survive.
         winner.cancelled = winner.cancelled or flight.cancelled
@@ -510,6 +523,9 @@ class Reconciliation:
         # A stored row, another source's unparsed reading of the same flight,
         # and whether linking it changes the row's ``also_seen_as``.
         self.unparsed_links: list[tuple[dict, UnparsedEvent, bool]] = []
+        # A stored row with no ICAO airline code, and the one an unparsed event
+        # of the same flight states for its airline.
+        self.icao_fills: list[tuple[dict, str]] = []
         self.collapsed: list[tuple[FlightRecord, FlightRecord]] = []  # kept, folded in
         # One source's two records on one route and day, kept as two flights
         # because nothing says they are one. Only pairs this run adds a row for.
@@ -560,6 +576,7 @@ class Reconciliation:
             # something to do.
             or any(fields for _, _, fields in self.duplicates)
             or any(new for _, _, new in self.unparsed_links)
+            or self.icao_fills
             or self.unlinks
             or self.cancellations
             or self.stated_cancellations
@@ -910,12 +927,35 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
         if flight.identity and not flight.cancelled:
             pending.setdefault(flight.identity, []).append(flight)
 
+    def name_airline(owner: FlightRecord | UnparsedEvent, event: UnparsedEvent) -> None:
+        """Give an entry not yet written the ICAO code an event has for its airline."""
+        carrier = event.partial.get("carrier_code")
+        icao = event.partial.get("carrier_icao_code")
+        if isinstance(owner, UnparsedEvent):
+            if icao and owner.partial.get("carrier_code") == carrier:
+                owner.partial.setdefault("carrier_icao_code", icao)
+        elif owner.pricing_carrier_code == carrier:
+            owner.carrier_icao_code = owner.carrier_icao_code or icao
+
+    def fill_icao(row: dict, event: UnparsedEvent) -> None:
+        # An open row takes its airline, and so its code, from this run's record.
+        if flight := updated.get(row_key(row)):
+            name_airline(flight, event)
+            return
+        icao = resync.icao_for(
+            row, event.partial.get("carrier_code"), event.partial.get("carrier_icao_code")
+        )
+        if icao and not (row.get("carrier_icao_code") or "").strip():
+            plan.icao_fills.append((row, icao))
+
     def link(row: dict, event: UnparsedEvent) -> None:
+        fill_icao(row, event)
         speak_for(row_key(row), [event.key])
         plan.unparsed_links.append((row, event, event.key not in resync.links(row)))
 
     for key, event in feed_unparsed.items():
         if key in by_key:
+            fill_icao(by_key[key], event)
             continue
         if key in aliases:
             link(aliases[key], event)
@@ -934,6 +974,7 @@ def _place_unparsed(plan: Reconciliation, feed_unparsed: dict, by_key: dict, row
         ):
             speak_for(owner.key, [key])
             owner.also_seen.append(key)
+            name_airline(owner, event)
         else:
             plan.new_unparsed.append(event)
             speak_for(key, [])
@@ -1036,7 +1077,7 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     """Fold a fresh reading of an upcoming flight into the row already stored.
 
     Two things survive regardless of what the feed says. The back-fill fields
-    (cabin, aircraft, reason, ICAO code) are only ever filled in, never replaced: a stored
+    (cabin, aircraft, reason) are only ever filled in, never replaced: a stored
     value may be a hand edit or a source fact, and either way it is the only
     copy. And a worse emissions figure is refused on an unchanged flight, so a
     transient TIM miss can't downgrade a good number. If the flight's details
@@ -1060,14 +1101,15 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     merged["also_seen_as"] = resync.linked(row, [flight.key, *flight.also_seen])["also_seen_as"]
     for field in resync.BACKFILL_FIELDS:
         merged[field] = row.get(field) or fresh[field]
-    # Unless the airline itself changed: the stored ICAO code then belongs to
-    # the airline the flight is no longer with.
-    if any(
-        (row.get(field) or "") != merged[field]
-        for field in ("carrier_code", "operating_carrier_code")
-        if field in row
-    ):
-        merged["carrier_icao_code"] = fresh["carrier_icao_code"]
+    # The ICAO code follows the airline. What the source states wins, since two
+    # airlines can share the IATA code. A source that states none leaves the
+    # stored one alone, unless the airline it belonged to is no longer this one.
+    # `differences` never reports it: it prices nothing, so filling it in must
+    # not let a worse figure replace a better one.
+    same_airline = resync.row_carrier(row) == resync.row_carrier(merged)
+    merged["carrier_icao_code"] = fresh["carrier_icao_code"] or (
+        (row.get("carrier_icao_code") or "") if same_airline else ""
+    )
     # Keep the source text in step with the details, or a rerouted row reads
     # MAD while its raw_summary still says PFO — and that column is the first
     # thing anyone checks when a row looks wrong.
@@ -1272,6 +1314,11 @@ def _describe(plan: Reconciliation) -> None:
         print(
             f"{len(new_links)} event(s) that could not be parsed matched a flight already "
             "stored; linked, no new row."
+        )
+    if plan.icao_fills:
+        print(
+            f"{len(plan.icao_fills)} stored flight(s) gained an ICAO airline code from an event "
+            "that could not be parsed."
         )
     if plan.new_flights or plan.new_unparsed:
         print(
@@ -1524,6 +1571,13 @@ def _sync(args, config: Config) -> int:
                 **resync.linked(base, [event.key]),
                 "sync_timestamp": now_iso,
             }
+    for row, icao in plan.icao_fills:
+        base = replacements.get(row_key(row), row)
+        replacements[row_key(row)] = {
+            **base,
+            "carrier_icao_code": base.get("carrier_icao_code") or icao,
+            "sync_timestamp": now_iso,
+        }
     # On top of any fill, for a departed row its own source called off: the
     # same record can name the cabin and say the flight never went.
     for row in plan.cancellations + plan.stated_cancellations:
