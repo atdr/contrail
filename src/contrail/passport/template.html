@@ -735,6 +735,7 @@
             <input
               type="search"
               id="flight-panel-search"
+              aria-describedby="flight-panel-hint"
               placeholder="Search flights"
               autocomplete="off"
               spellcheck="false"
@@ -745,9 +746,13 @@
             <select id="flight-panel-sort"></select>
           </label>
         </div>
+        <p class="panel-hint" id="flight-panel-hint">
+          Try <span>airline:BA</span>, <span>from:LHR</span>,
+          <span>to:"New York"</span> or <span>aircraft:787-8</span>
+        </p>
         <p class="panel-status" id="flight-panel-status" aria-live="polite"></p>
         <div class="panel-scroll">
-          <table class="flight-table" role="table">
+          <table class="flight-table" id="flight-panel-table" role="table">
             <caption class="visually-hidden">
               Matching flights. Choose a column heading to sort, or a route
               to show that flight's details.

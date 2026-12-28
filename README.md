@@ -181,7 +181,22 @@ touch screen has them too. The flights can be sorted and searched, and each one 
 to show its airports' names, its scheduled times, TIM's figure for every cabin,
 the contrail impact and the model version. A search matches the flight number,
 airport code, airport name, city, airline and aircraft, with or without accents
-and punctuation: "zurich" finds Zürich. Charts show airports by code; tooltips, the airports "See
+and punctuation: "zurich" finds Zürich.
+
+An operator narrows a search to one thing, and quotes keep words together:
+
+| Operator          | Finds flights                            | Example                  |
+| ----------------- | ---------------------------------------- | ------------------------ |
+| `airline:`        | operated by the airline                  | `airline:ba`             |
+| `from:` and `to:` | leaving or reaching the airport or city  | `from:lhr to:"new york"` |
+| `airport:`        | with the airport or city at either end   | `airport:barcelona`      |
+| `aircraft:`       | on the aircraft type, or one starting so | `aircraft:787-8`         |
+
+Operators and plain words can be mixed, and a flight has to match all of them. An airline or airport
+is given by its code or by whole words of its name, so `airline:ba` finds British Airways and not Air
+Baltic, while a plain "ba" finds every flight with those letters anywhere, Barcelona's included.
+
+Charts show airports by code; tooltips, the airports "See
 all" list and the panel add the name, and the city where the name leaves it out,
 from the bundled airport data. An airport that data does not have is shown by
 code alone. The chosen period, measures, breakdowns and open panel are

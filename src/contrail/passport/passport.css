@@ -1452,6 +1452,16 @@ h3 {
 .panel-sort {
   display: none;
 }
+.panel-hint {
+  margin: 0;
+  padding: 0 20px 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.panel-hint span {
+  color: var(--text);
+  white-space: nowrap;
+}
 .panel-status {
   margin: 0;
   padding: 0 20px;
@@ -1482,6 +1492,9 @@ h3 {
   width: 100%;
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
+}
+.flight-table[hidden] {
+  display: none;
 }
 .flight-table thead {
   display: block;
@@ -1609,6 +1622,7 @@ th[aria-sort="descending"] .sort-button::after {
     padding: 26px 26px 14px;
   }
   .panel-tools,
+  .panel-hint,
   .panel-status {
     padding-inline: 26px;
   }
