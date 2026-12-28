@@ -263,6 +263,9 @@ Passport.charts = (() => {
     },
   });
 
+  // Set only while printing; see setPaper(). Undefined is the screen's own.
+  let devicePixelRatio;
+
   // Draw `configuration` on the canvas `id`. The first call makes the chart;
   // later calls swap its data and options and redraw it in place. Plugins are
   // fixed when the chart is made, so a plugin that needs this draw's figures
@@ -274,19 +277,35 @@ Passport.charts = (() => {
       return;
     }
     existing.data = configuration.data;
-    existing.options = configuration.options;
+    existing.options = { ...configuration.options, devicePixelRatio };
     existing.update("none");
+  }
+
+  // A canvas is a picture, which paper would only stretch, in the ink of the
+  // screen's scheme. So for paper each chart is resized to about the width of
+  // a page, sharp enough for a printer, and its colours are read as light. The
+  // caller redraws the charts after, for the colours.
+  // `axis` is room for the figures beside a chart.
+  const PAPER = { width: 650, height: 175, pixelRatio: 3, axis: 60 };
+  function setPaper(on) {
+    probe.style.colorScheme = on ? "light" : "";
+    devicePixelRatio = on ? PAPER.pixelRatio : undefined;
+    charts.forEach((chart) => {
+      chart.options.devicePixelRatio = devicePixelRatio;
+      if (on) chart.resize(PAPER.width, PAPER.height);
+      else chart.resize();
+    });
   }
 
   // A mass above each vertical stack: `totals` and `unit` from
   // chart.data.valueLabels. Drawn newest first, each kept inside the canvas
   // at either edge. When bars are narrow a label is wider than its bar, so
   // one that would overlap a neighbouring bar or a label already drawn is
-  // left out rather than drawn as a smear.
+  // left out rather than drawn as a smear. `upright` labels read up the page.
   const periodValueLabels = {
     id: "passport-period-value-labels",
     afterDatasetsDraw(chart) {
-      const { totals, unit } = chart.data.valueLabels;
+      const { totals, unit, upright = false } = chart.data.valueLabels;
       const { ctx, width } = chart;
       const size = narrow(chart) ? 11 : 12;
       const stacks = totals.map((_, index) =>
@@ -300,14 +319,14 @@ Passport.charts = (() => {
       ctx.save();
       ctx.fillStyle = chartTheme().text;
       ctx.font = `500 ${size}px ${chartFont}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
+      ctx.textAlign = upright ? "left" : "center";
+      ctx.textBaseline = upright ? "middle" : "bottom";
       let limit = Number.POSITIVE_INFINITY;
       for (let index = totals.length - 1; index >= 0; index -= 1) {
         const anchor = stacks[index];
         if (!anchor) continue;
         const text = formatMassText(totals[index], unit);
-        const half = ctx.measureText(text).width / 2;
+        const half = (upright ? size : ctx.measureText(text).width) / 2;
         const x = Math.min(Math.max(anchor.x, half), width - half);
         const bottom = anchor.y - 7;
         const blocked = stacks.some(
@@ -318,13 +337,27 @@ Passport.charts = (() => {
             bar.x - bar.width / 2 < x + half &&
             bar.y < bottom,
         );
-        if (blocked || x + half > limit - 4) continue;
-        ctx.fillText(text, x, bottom);
+        if (blocked || x + half > limit - (upright ? 0 : 4)) continue;
+        ctx.save();
+        ctx.translate(x, bottom);
+        if (upright) ctx.rotate(-Math.PI / 2);
+        ctx.fillText(text, 0, 0);
+        ctx.restore();
         limit = x - half;
       }
       ctx.restore();
     },
   };
+
+  // How wide the longest of `labels` is drawn on the canvas `id`.
+  function widestLabel(id, labels) {
+    const ctx = $(id).getContext("2d");
+    ctx.save();
+    ctx.font = `500 ${TICK_SIZE}px ${chartFont}`;
+    const widest = Math.max(0, ...labels.map((label) => ctx.measureText(label).width));
+    ctx.restore();
+    return widest;
+  }
 
   function hatchPattern(canvas, color, alpha = 1) {
     const hatch = document.createElement("canvas");
@@ -812,6 +845,17 @@ Passport.charts = (() => {
     const maximum = Math.max(0, ...series.map((item) => item.completed + item.planned));
     const totals = series.map((item) => item.completed + item.planned);
     const theme = chartTheme();
+    const unit = maximum >= 1000 ? "t" : "kg";
+    // A label left out for want of room is in the tooltip, which paper has not
+    // got. So where a long log's columns are too narrow for its labels there,
+    // the years and the values both stand upright, and every one is drawn.
+    const longest = devicePixelRatio
+      ? widestLabel("trend-chart", [
+          ...series.map((item) => item.year),
+          ...totals.map((kg) => formatMassText(kg, unit)),
+        ])
+      : 0;
+    const upright = longest + 6 > (PAPER.width - PAPER.axis) / series.length;
     $("trend-chart").setAttribute(
       "aria-label",
       series
@@ -882,7 +926,7 @@ Passport.charts = (() => {
       data: {
         labels: series.map((item) => item.year),
         datasets,
-        valueLabels: { totals, unit: maximum >= 1000 ? "t" : "kg" },
+        valueLabels: { totals, unit, upright },
       },
       plugins: [segmentGaps, periodValueLabels],
       options: {
@@ -891,7 +935,7 @@ Passport.charts = (() => {
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
         onClick: clickAlong((index) => onYear(series[index].year)),
-        layout: { padding: { top: 28 } },
+        layout: { padding: { top: upright ? longest + 10 : 28 } },
         plugins: {
           legend: { display: false },
           tooltip: tooltipOptions(stackTooltip),
@@ -901,7 +945,10 @@ Passport.charts = (() => {
             stacked: true,
             grid: { display: false },
             border: { color: theme.grid },
-            ticks: periodTicks(theme.muted),
+            ticks: periodTicks(
+              theme.muted,
+              upright ? { autoSkip: false, minRotation: 90, maxRotation: 90 } : {},
+            ),
           },
           y: {
             stacked: true,
@@ -923,6 +970,7 @@ Passport.charts = (() => {
     legend,
     pattern,
     trend,
+    setPaper,
     showTooltipAt,
     hideTooltip,
   };

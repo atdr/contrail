@@ -57,6 +57,9 @@ Passport.map = (() => {
   let hovered = null; // { route } or { airport } under the pointer or keyboard
   let released = null; // the last pointerup on the map; see onClick
   let size = [0, 0];
+  // What the map is drawn at for paper, the shape its frame has in print.
+  const PAPER = [650, 225];
+  let paper = false;
   const HIT_RADIUS = 12; // an airport's pointer target, wider than its dot
 
   const element = (name, attributes = {}) => {
@@ -280,9 +283,8 @@ Passport.map = (() => {
 
   function draw() {
     const hadFocus = svg.contains(document.activeElement);
-    const width = frame.clientWidth;
-    const height = frame.clientHeight;
-    size = [width, height];
+    size = paper ? PAPER : [frame.clientWidth, frame.clientHeight];
+    const [width, height] = size;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("width", String(width));
     svg.setAttribute("height", String(height));
@@ -417,7 +419,7 @@ Passport.map = (() => {
   // rest: a route lights its two airports, an airport its routes and the
   // airports at their far ends.
   function applyHighlight() {
-    const target = hovered || (focused ? { airport: focused } : null);
+    const target = (!paper && hovered) || (focused ? { airport: focused } : null);
     svg.classList.toggle("has-highlight", Boolean(target));
     const litRoutes = new Set();
     const litAirports = new Set();
@@ -597,5 +599,10 @@ Passport.map = (() => {
     }
   }
 
-  return { setup, render };
+  function setPaper(on) {
+    paper = on;
+    draw();
+  }
+
+  return { setup, render, setPaper };
 })();

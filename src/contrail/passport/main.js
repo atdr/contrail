@@ -617,6 +617,22 @@
     });
   }
 
+  // A redraw nobody asked for by a control, so focus can be on what it replaces.
+  function redraw(changed) {
+    const held = panel.placeOf(document.activeElement || document.body);
+    render(changed);
+    if (!held.element.isConnected) panel.returnTo(held)?.focus({ preventScroll: true });
+  }
+
+  function drawForPaper(on) {
+    charts.setPaper(on);
+    map.setPaper(on);
+    redraw(new Set(["trendBreakdown", "patternBreakdown"]));
+    // Paper shows only the chosen period, which leaves the row nothing to
+    // scroll and takes it back to its start.
+    if (!on) revealPeriod();
+  }
+
   function setState(patch) {
     const changed = new Set(Object.keys(patch).filter((key) => state[key] !== patch[key]));
     Object.assign(state, patch);
@@ -751,7 +767,12 @@
 
     // Charts read their colours when drawn, so a scheme change while the page
     // is open redraws every section rather than leaving last scheme's ink.
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render());
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
+
+    // The browser tells the page as it prints and after. The colours and the
+    // rest of the layout are the stylesheet's; this is what is drawn in script.
+    window.addEventListener("beforeprint", () => drawForPaper(true));
+    window.addEventListener("afterprint", () => drawForPaper(false));
 
     // A hash edited by hand, or a link followed within the page, applies too.
     window.addEventListener("hashchange", () => setState({ ...DEFAULTS, ...readHash() }));

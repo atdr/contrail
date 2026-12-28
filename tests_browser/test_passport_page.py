@@ -3325,3 +3325,209 @@ def test_a_panel_with_no_single_share_gives_no_figures(open_passport):
         expect(page.locator("#flight-panel")).to_be_visible()
         expect(figures).to_be_visible(visible=shown)
         close_panel(page)
+
+
+# -- printing ------------------------------------------------------------------
+
+# The width of A4 and of US Letter inside the page margin, in CSS pixels, and
+# the height of Letter, the shorter of the two.
+PAPER_WIDTHS = {"a4": 718, "letter": 740}
+PAPER_HEIGHT = 980
+
+# How the charts and the map were last drawn.
+DRAWN = """() => ({
+  charts: ["trend-chart", "pattern-chart"].map(id => {
+    const chart = Chart.getChart(id);
+    return [chart.width, chart.height, chart.options.scales.x.ticks.color];
+  }),
+  map: document.querySelector("#route-map").getAttribute("viewBox"),
+})"""
+
+
+def busy_rows() -> list[dict]:
+    """Enough for a year picker that scrolls, and six bars in every ranking."""
+    stops = ["JFK", "CDG", "SIN", "SYD", "HND", "DXB", "GRU"]
+    cabins = ["economy", "premium_economy", "business", "first"]
+    return [
+        row(
+            flight_date=f"{2005 + index // 3}-{1 + index % 12:02d}-10",
+            origin="LHR",
+            destination=stops[index % 7],
+            departure_time=f"{2005 + index // 3}-{1 + index % 12:02d}-10T10:00:00+00:00",
+            arrival_time=f"{2005 + index // 3}-{1 + index % 12:02d}-10T18:00:00+00:00",
+            carrier_code=["BA", "AF", "SQ", "QF", "JL", "EK"][index % 6],
+            aircraft_type=f"Airbus A3{index % 6}0",
+            cabin_class_known=cabins[index % 4],
+            flight_reason=["business", "leisure", ""][index % 3],
+            emissions_kg_actual=str(500 + 40 * index),
+        )
+        for index in range(60)
+    ]
+
+
+def test_print_states_the_choices_as_text_and_leaves_the_controls_out(open_passport, page):
+    page.emulate_media(color_scheme="dark")
+    page = open_passport()
+    page.locator("#periods [data-value='2026']").click()
+    page.locator("#metric-tabs [data-value=distance]").click()
+    page.locator("#pattern-tabs [data-value=weekday]").click()
+    page.locator("#driver-tabs [data-value=cabin]").click()
+    # An open list, and the panel open over it, are not printed.
+    page.locator("[data-ranking=routes]").click()
+    page.locator("#ranking-dialog-list .ranking-row").first.click()
+    expect(page.locator("#flight-panel")).to_be_visible()
+    page.emulate_media(media="print", color_scheme="dark")
+
+    for group, name, choice in [
+        ("#periods", "Reporting period", "2026"),
+        ("#metric-tabs", "Headline measure", "Per km"),
+        ("#trend-breakdown-tabs", "Break down annual impact", "Total"),
+        ("#pattern-tabs", "Carbon impact grouping", "Weekday"),
+        ("#driver-tabs", "Break down contributor rankings", "Cabin"),
+    ]:
+        control = page.locator(group)
+        assert control.locator("button:visible").all_inner_texts() == [choice]
+        shown = control.evaluate(
+            "el => { const s = getComputedStyle(el, '::before'); return [s.display, s.content]; }"
+        )
+        assert shown[0] != "none" and name in shown[1], shown
+    for gone in ["dialog", ".chart-tooltip", ".see-all", ".map-button", ".period-scroll"]:
+        assert page.locator(f"{gone}:visible").count() == 0, gone
+    expect(page.locator("h1")).to_have_css("color", "rgb(19, 32, 25)")
+    expect(page.locator("main > section").first).to_have_css(
+        "background-color", "rgb(255, 255, 255)"
+    )
+
+
+@pytest.mark.parametrize("width", PAPER_WIDTHS.values(), ids=PAPER_WIDTHS.keys())
+def test_every_card_fits_a_printed_page(open_passport, page, width):
+    """A card is kept whole, which holds only while it is no taller than the
+    page. Every chart and label stays inside its card."""
+    page = open_passport(busy_rows())
+    for control in ["trend-breakdown", "pattern-breakdown", "driver"]:
+        page.locator(f"#{control}-tabs [data-value=cabin]").click()
+    page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+    page.set_viewport_size({"width": width, "height": PAPER_HEIGHT})
+    page.emulate_media(media="print")
+    assert sideways_scroll(page) == 0
+    cards = page.evaluate(
+        """() => [...document.querySelectorAll("main > section")].map(card => {
+          const box = card.getBoundingClientRect();
+          const outside = [...card.querySelectorAll("*")].filter(el => {
+            const own = el.getBoundingClientRect();
+            return !el.closest("svg, .visually-hidden") && own.width &&
+              (own.right > box.right || own.left < box.left);
+          });
+          return { height: box.height, whole: getComputedStyle(card).breakInside,
+                   outside: outside.map(el => el.className || el.id || el.tagName) };
+        })"""
+    )
+    assert len(cards) == 6
+    for card in cards:
+        assert card["whole"] == "avoid" and card["height"] <= PAPER_HEIGHT, cards
+        assert card["outside"] == []
+
+
+def test_printing_redraws_the_charts_for_paper_and_puts_them_back(open_passport, page):
+    """The canvases and the map are drawn in script, at the screen's width and
+    in its scheme, so they printed clipped, and in dark ink from dark mode."""
+    page.set_viewport_size(VIEWPORTS["mobile"])
+    page.emulate_media(color_scheme="dark")
+    page = open_passport(busy_rows())
+    page.locator("#periods [data-value='2006']").click()
+    assert year_in_view(page, "2006")
+    before = page.evaluate(DRAWN)
+    page.evaluate(
+        f"() => window.addEventListener('beforeprint', () => {{ window.printed = ({DRAWN})(); }})"
+    )
+    page.pdf(format="A4")
+    printed = page.evaluate("() => window.printed")
+    for width, _, ink in printed["charts"]:
+        assert width == 650 and ink == "rgb(93, 105, 97)"  # the light --muted
+    assert printed["map"].startswith("0 0 650 ")
+    assert page.evaluate(DRAWN) == before
+    assert year_in_view(page, "2006")
+
+
+# The text each redraw of the yearly chart puts on its canvas from here on.
+RECORD_LABELS = """() => {
+  const { ctx } = Chart.getChart("trend-chart");
+  const draw = ctx.fillText;
+  window.drawn = [];
+  ctx.fillText = function (text, ...rest) {
+    window.drawn.push(text);
+    draw.call(this, text, ...rest);
+  };
+}"""
+
+
+@pytest.mark.parametrize("years", [6, 14, 20, 35])
+def test_paper_names_every_year_and_its_total(open_passport, page, years):
+    """Narrow columns leave out labels, which only the tooltip then gives, and
+    paper has no tooltip."""
+    named = range(2026 - years, 2026)
+    rows = [
+        row(
+            flight_date=f"{year}-03-04",
+            origin="LHR",
+            destination="JFK",
+            emissions_kg_actual=str(1100 + 600 * ((year * 7) % 20)),
+        )
+        for year in named
+    ]
+    totals = {f"{(1100 + 600 * ((year * 7) % 20)) / 1000:g} t" for year in named}
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page = open_passport(rows)
+    page.evaluate(RECORD_LABELS)
+    page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+    page.evaluate("() => { window.drawn = []; Chart.getChart('trend-chart').draw(); }")
+    drawn = page.evaluate("() => window.drawn")
+    assert {str(year) for year in named} <= set(drawn)
+    assert totals <= set(drawn)
+    # Each year once and each total once, beside the axis's own figures.
+    assert sum(text in totals for text in drawn) >= years
+
+
+def test_a_chart_resized_while_printing_stays_sharp(open_passport, page):
+    """The browser may resize a chart to the paper after it is redrawn for it."""
+    page = open_passport()
+    ratio = """() => {
+      const chart = Chart.getChart("trend-chart");
+      chart.resize();
+      return chart.currentDevicePixelRatio;
+    }"""
+    screen = page.evaluate(ratio)
+    page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+    assert page.evaluate(ratio) == 3 != screen
+    page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+    assert page.evaluate(ratio) == screen
+
+
+def test_printing_an_open_airport_panel_keeps_the_keyboard_s_place(open_passport, page):
+    """Printing redraws the map, which replaces the airport that opened it."""
+    page = open_passport()
+    airport(page, "CDG").focus()
+    page.keyboard.press("Enter")  # shows its routes
+    page.keyboard.press("Enter")  # opens its flights
+    expect(page.locator("#flight-panel")).to_be_visible()
+    page.pdf(format="A4")
+    close_panel(page)
+    expect(airport(page, "CDG")).to_be_focused()
+
+
+@pytest.mark.parametrize("redraw", ["print", "scheme"])
+def test_a_redraw_keeps_the_keyboard_s_place_in_a_legend(open_passport, page, redraw):
+    """Both replace the legend's buttons, and closing a panel leaves the
+    keyboard on the one that opened it."""
+    page.emulate_media(color_scheme="light")
+    page = open_passport()
+    page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
+    entry = page.locator("#pattern-legend button").nth(1)
+    entry.focus()
+    entry.evaluate("el => { el.dataset.before = ''; }")
+    if redraw == "print":
+        page.pdf(format="A4")
+    else:
+        page.emulate_media(color_scheme="dark")
+    expect(page.locator("#pattern-legend [data-before]")).to_have_count(0)
+    expect(entry).to_be_focused()
