@@ -26,7 +26,7 @@ Passport.panel = (() => {
     carrierLabel,
     UNKNOWN,
   } = Passport.format;
-  const { QUALITY, completed, upcoming } = Passport.aggregate;
+  const { QUALITY, completed, upcoming, pricedCompleted, sum, aggregateBy } = Passport.aggregate;
 
   const $ = (id) => document.getElementById(id);
 
@@ -44,9 +44,11 @@ Passport.panel = (() => {
   // `valid` refuses a value no control could produce, so a hand-edited hash
   // opens nothing rather than an empty panel under an invented heading. A
   // kind without `valid` takes any non-empty value; `bare` kinds take none.
+  // `figures` marks a part of the period's CO2e, whose share the heading gives.
   const KINDS = {
-    route: { eyebrow: "Route", match: (value) => (f) => f.route === value },
+    route: { figures: true, eyebrow: "Route", match: (value) => (f) => f.route === value },
     airport: {
+      figures: true,
       eyebrow: "Airport",
       label: (code) => airportLabel(flights, code),
       // A missing code is the Unknown entry the split rankings give its half.
@@ -55,6 +57,7 @@ Passport.panel = (() => {
         (f.origin || UNKNOWN) === value || (f.destination || UNKNOWN) === value,
     },
     country: {
+      figures: true,
       eyebrow: "Country",
       label: countryName,
       ends: (f) => [f.start?.country || UNKNOWN, f.end?.country || UNKNOWN],
@@ -62,20 +65,31 @@ Passport.panel = (() => {
         (f.start?.country || UNKNOWN) === value || (f.end?.country || UNKNOWN) === value,
     },
     carrier: {
+      figures: true,
       eyebrow: "Operating airline",
       label: (code) => carrierLabel(flights, code),
       match: (value) => (f) => f.carrier === value,
     },
-    aircraft: { eyebrow: "Aircraft", match: (value) => (f) => f.aircraft === value },
-    cabin: { eyebrow: "Cabin", match: (value) => (f) => visualCategory(f, "cabin") === value },
-    reason: { eyebrow: "Reason", match: (value) => (f) => visualCategory(f, "reason") === value },
+    aircraft: { figures: true, eyebrow: "Aircraft", match: (value) => (f) => f.aircraft === value },
+    cabin: {
+      figures: true,
+      eyebrow: "Cabin",
+      match: (value) => (f) => visualCategory(f, "cabin") === value,
+    },
+    reason: {
+      figures: true,
+      eyebrow: "Reason",
+      match: (value) => (f) => visualCategory(f, "reason") === value,
+    },
     month: {
+      figures: true,
       eyebrow: "Month",
       valid: (value) => MONTHS.includes(value),
       label: monthName,
       match: (value) => (f) => Boolean(f.date) && monthOf(f.date) === value,
     },
     weekday: {
+      figures: true,
       eyebrow: "Weekday",
       valid: (value) => WEEKDAYS.includes(value),
       label: weekdayName,
@@ -94,6 +108,7 @@ Passport.panel = (() => {
       match: (value) => QUALITY[value].test,
     },
     flight: {
+      figures: true,
       eyebrow: "Flight",
       pool: "any",
       scope: "all",
@@ -127,6 +142,7 @@ Passport.panel = (() => {
     return {
       ...base,
       scope: "all",
+      figures: false, // booked flights too, which no period's total counts
       pool: kind === "upcoming" ? "upcoming" : "dated",
       eyebrow: `${base.eyebrow} · all years, ${kind === "upcoming" ? "booked" : "flown and booked"}`,
     };
@@ -525,7 +541,22 @@ Passport.panel = (() => {
     syncSort();
   }
 
-  function drawHead(filter, year) {
+  // The share and averages the tooltip of the bar for `filter` gives, over the
+  // same flights: the period's, so a flight outside `rows` has none.
+  function figures({ definition, value }, rows) {
+    if (!definition.figures) return [];
+    const { ends } = definition;
+    const list =
+      definition.scope === "all" ? view.list.filter((flight) => rows.includes(flight)) : view.list;
+    const entry = aggregateBy(list, ends || (() => [value]), { split: Boolean(ends) }).find(
+      (item) => item.value === value,
+    );
+    return entry
+      ? Passport.charts.entryFigures(entry, "total", sum(pricedCompleted(rows), "kg"))
+      : [];
+  }
+
+  function drawHead(filter, year, rows) {
     const list = view.list;
     const priced = list.filter((flight) => flight.kg !== null);
     // An airport or a country takes half of each flight per end, as its ranking does, so
@@ -546,6 +577,11 @@ Passport.panel = (() => {
     const note = $("flight-panel-note");
     note.textContent = unpriced ? `${formatNumber(unpriced)} without an estimate` : "";
     note.hidden = !unpriced;
+    const parts = figures(filter, rows);
+    $("flight-panel-figures").replaceChildren(
+      ...parts.map(({ label, value }) => element("span", "", `${label} ${value}`)),
+    );
+    $("flight-panel-figures").hidden = !parts.length;
     // A list of one needs neither search nor sorting.
     $("flight-panel-tools").hidden = list.length < 2;
   }
@@ -570,7 +606,7 @@ Passport.panel = (() => {
       view.year = year;
       view.list = matching(filter, rows);
       view.expanded = new Set(view.list.length === 1 ? view.list.map((flight) => flight.id) : []);
-      drawHead(filter, year);
+      drawHead(filter, year, rows);
       drawRows();
     }
     if (!dialog.open) {

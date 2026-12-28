@@ -176,7 +176,8 @@ fits the map to its routes; choosing it again opens its flights.
 
 Pointing at a bar, or moving to a ranking's with the keyboard, shows its figures. Every bar, key
 entry, card, count and map route opens a panel listing
-the flights behind it, which can be sorted and searched, and each flight expands
+the flights behind it, headed by the share of CO2e and the averages the bar's tooltip gives, so a
+touch screen has them too. The flights can be sorted and searched, and each one expands
 to show its airports' names, its scheduled times, TIM's figure for every cabin,
 the contrail impact and the model version. A search matches the flight number,
 airport code, airport name, city, airline and aircraft, with or without accents

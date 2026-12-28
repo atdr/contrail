@@ -1182,6 +1182,9 @@ def panel_says(page: Page, title: str, count: str) -> None:
 def close_panel(page: Page) -> None:
     page.keyboard.press("Escape")
     expect(page.locator("#flight-panel")).to_be_hidden()
+    # It hides at once but fires "close" a task later, which would also close a
+    # panel opened in between. The address loses the panel only after that.
+    page.wait_for_function("() => !location.hash.includes('panel=')")
 
 
 def click_bar(page: Page, bars: str, index: int) -> None:
@@ -3249,3 +3252,76 @@ def test_a_tap_opens_a_ranking_row_and_shows_no_tooltip(browser, tmp_path):
         assert page.evaluate("window.tooltips") == 0
     finally:
         context.close()
+
+
+# -- a bar's figures in its panel ----------------------------------------------
+
+
+def panel_figures(page: Page) -> list[str]:
+    """The share and averages in the open panel's heading."""
+    expect(page.locator("#flight-panel")).to_be_visible()
+    return page.locator("#flight-panel-figures > span").all_inner_texts()
+
+
+def test_a_panel_gives_the_figures_of_its_bar_s_tooltip(open_passport, page):
+    """A tap opens the panel and never shows the tooltip, so its share and
+    averages were out of reach on a touch screen (#165)."""
+    page.set_viewport_size(VIEWPORTS["whole"])
+    page = open_passport()
+    for key in ["airports", "countries", "routes", "carriers", "aircraft", "flights"]:
+        for bar in page.locator(f"#{key} .ranking-row").all():
+            bar.hover()
+            title, _, flights, *figures = tooltip_lines(page)
+            assert flights.startswith("Flight") and figures[0].startswith("Share of CO₂e "), title
+            bar.click()
+            assert panel_figures(page) == figures, title
+            close_panel(page)
+    for segment in page.locator(".composition-segment").all():
+        segment.hover()
+        title, _, share = tooltip_lines(page)
+        segment.click()
+        assert panel_figures(page)[0] == share.replace("Share", "Share of CO₂e"), title
+        close_panel(page)
+
+
+def test_a_panel_s_figures_do_not_depend_on_how_it_was_opened(open_passport, browser, tmp_path):
+    page = open_passport()
+    figures = ["Share of CO₂e 96.7%", "Per km 158 g/km", "Per hour 118.6 kg/hr"]
+    page.locator("#routes .ranking-row").first.press("Enter")
+    assert panel_figures(page) == figures
+    close_panel(page)
+    route(page, "JFK ↔ LHR").dispatch_event("click")
+    assert panel_figures(page) == figures
+
+    context = browser.new_context(
+        viewport=VIEWPORTS["narrow"], has_touch=True, is_mobile=True, locale="en-GB"
+    )
+    try:
+        phone = context.new_page()
+        phone.goto(render(fixture_rows(), tmp_path / "phone.html", NOW).as_uri())
+        phone.locator("#routes .ranking-row").first.tap()
+        assert panel_figures(phone) == figures
+        top = phone.locator(".panel-top")
+        assert top.evaluate("el => el.scrollWidth <= el.clientWidth")
+    finally:
+        context.close()
+
+
+def test_a_panel_with_no_single_share_gives_no_figures(open_passport):
+    """All flights, a quality count, a key entry over every year, and a flight
+    outside the chosen year are no part of the period's total."""
+    page = open_passport()
+    figures = page.locator("#flight-panel-figures")
+    flight = "flight:2025-05-10.LHR-JFK"
+    for view, shown in [
+        (f"panel={flight}", True),
+        ("panel=all:", False),
+        ("panel=quality:cabin:known", False),
+        ("panel=trend.cabin:Economy", False),
+        (f"year=2026&panel={flight}", False),
+        ("year=2025&panel=cabin:Business", True),
+    ]:
+        page.evaluate("view => { location.hash = view; }", view)
+        expect(page.locator("#flight-panel")).to_be_visible()
+        expect(figures).to_be_visible(visible=shown)
+        close_panel(page)

@@ -1418,6 +1418,7 @@ h3 {
 .panel-summary span:has(+ span:not([hidden]))::after {
   content: " ·";
 }
+.panel-summary[hidden],
 .panel-summary [hidden] {
   display: none;
 }

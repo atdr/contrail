@@ -400,10 +400,32 @@ Passport.charts = (() => {
 
   const MEASURE_NAMES = { total: "Total", distance: "Per km", duration: "Per hour" };
 
+  // What an entry's tooltip gives beyond its value: its share of the period's
+  // CO2e, and the measures other than `metric`, where the data allows them.
+  // The flight panel shows the same, from here, for a finger never hovers.
+  function entryFigures(entry, metric, periodKg) {
+    const share = periodKg
+      ? [
+          {
+            label: "Share of CO₂e",
+            value: `${formatNumber((entry.metrics.totalKg / periodKg) * 100, 1)}%`,
+          },
+        ]
+      : [];
+    const others = ["total", "distance", "duration"]
+      .filter((measure) => measure !== metric)
+      .map((measure) => [measure, rankingMetricValue(entry, measure)])
+      .filter(([, other]) => other !== null && other > 0)
+      .map(([measure, other]) => ({
+        label: measure === "total" ? "CO₂e" : MEASURE_NAMES[measure],
+        value: formatRankingValue(other, measure),
+      }));
+    return [...share, ...others];
+  }
+
   // A ranking entry's tooltip: its `title` where it has a longer one than the
-  // label a card draws, or that label in full, its value or its breakdown,
-  // then how many flights it holds, its share of the period's CO2e, and the
-  // measures the ranking is not sorted by, where the data allows them.
+  // label a card draws, or that label in full, its value or its breakdown, then
+  // how many flights it holds and its other figures.
   function rankingTooltip(entry, breakdown, metric, periodKg, color) {
     const value = rankingMetricValue(entry, metric);
     const unit = metric === "total" ? massUnit([value]) : undefined;
@@ -427,14 +449,6 @@ Passport.charts = (() => {
             color,
           },
         ];
-    const others = ["total", "distance", "duration"]
-      .filter((measure) => measure !== metric)
-      .map((measure) => [measure, rankingMetricValue(entry, measure)])
-      .filter(([, other]) => other !== null && other > 0)
-      .map(([measure, other]) => ({
-        label: measure === "total" ? "CO₂e" : MEASURE_NAMES[measure],
-        value: formatRankingValue(other, measure),
-      }));
     return {
       title: entry.title ?? entry.label,
       rows,
@@ -444,15 +458,7 @@ Passport.charts = (() => {
           : null,
       details: [
         { label: entry.flights === 1 ? "Flight" : "Flights", value: formatNumber(entry.flights) },
-        ...(periodKg
-          ? [
-              {
-                label: "Share of CO₂e",
-                value: `${formatNumber((entry.metrics.totalKg / periodKg) * 100, 1)}%`,
-              },
-            ]
-          : []),
-        ...others,
+        ...entryFigures(entry, metric, periodKg),
       ],
     };
   }
@@ -911,6 +917,7 @@ Passport.charts = (() => {
 
   return {
     onSelect,
+    entryFigures,
     rankingList,
     composition,
     legend,
