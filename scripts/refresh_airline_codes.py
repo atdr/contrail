@@ -44,8 +44,10 @@ USER_AGENT = f"contrail/{__version__} (https://github.com/atdr/contrail)"
 REQUEST_TIMEOUT = 180
 
 # Aliases exist to catch the spellings a calendar feed actually uses, not to
-# mirror Wikidata. A handful each keeps the shipped file small.
-MAX_ALIASES = 6
+# mirror Wikidata. Few airlines have more than a handful, so the limit only
+# trims the longest lists. It was 6, which dropped useful names: the order is
+# Wikidata's, so a cut takes whatever comes last rather than the least useful.
+MAX_ALIASES = 12
 
 # P229 IATA designator, P230 ICAO designator, P1448 official name,
 # P1813 short name, P576 dissolved/abolished date.
@@ -56,6 +58,8 @@ MAX_ALIASES = 6
 #
 # An item whose name is the same in every language often has no English label,
 # only one under "mul", Wikidata's code for "all languages". S7 Airlines is one.
+# Aliases move there too: "KLM Royal Dutch Airlines" is no longer an English one.
+# STR() drops the language, so a spelling listed under both counts once.
 QUERY = """
 SELECT ?item ?iata ?icao ?dissolved
        (COALESCE(SAMPLE(?label), SAMPLE(?anyLabel)) AS ?name)
@@ -66,10 +70,10 @@ WHERE {
   OPTIONAL { ?item wdt:P576 ?dissolved }
   OPTIONAL { ?item rdfs:label ?label FILTER(LANG(?label) = "en") }
   OPTIONAL { ?item rdfs:label ?anyLabel FILTER(LANG(?anyLabel) = "mul") }
-  OPTIONAL { ?item skos:altLabel ?altLabel FILTER(LANG(?altLabel) = "en") }
+  OPTIONAL { ?item skos:altLabel ?altLabel FILTER(LANG(?altLabel) IN ("en", "mul")) }
   OPTIONAL { ?item wdt:P1448 ?officialName FILTER(LANG(?officialName) = "en") }
   OPTIONAL { ?item wdt:P1813 ?shortName FILTER(LANG(?shortName) = "en") }
-  BIND(COALESCE(?altLabel, ?officialName, ?shortName) AS ?alias)
+  BIND(STR(COALESCE(?altLabel, ?officialName, ?shortName)) AS ?alias)
 }
 GROUP BY ?item ?iata ?icao ?dissolved
 """
@@ -218,6 +222,42 @@ def drop_ambiguous_names(rows: list[dict]) -> list[str]:
     return sorted(ambiguous)
 
 
+def lookups(rows: list[dict]) -> dict[str, tuple[str, str]]:
+    """Every name a table can look up, with the airline and spelling it has there."""
+    return {
+        normalize(name): (row["iata"], name)
+        for row in rows
+        for name in [row["name"], *row["aliases"].split("|")]
+        if name
+    }
+
+
+def changed_lookups(old: list[dict], new: list[dict]) -> list[str]:
+    """Names the old table could look up that the new one drops or moves.
+
+    A refresh that loses a spelling otherwise looks the same as one that does
+    not: the script succeeds, and codeshares under that name stop resolving
+    offline.
+    """
+    after = lookups(new)
+    changes = []
+    for key, (iata, name) in lookups(old).items():
+        now = after.get(key)
+        if now is None:
+            changes.append(f"{iata} {name}: gone")
+        elif now[0] != iata:
+            changes.append(f"{iata} {name}: now {now[0]}")
+    return sorted(changes)
+
+
+def read_table() -> list[dict]:
+    """The table as it stands, or nothing if there is none yet."""
+    if not OUTPUT.exists():
+        return []
+    with open(OUTPUT, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
 def main() -> int:
     print(f"Querying {SPARQL_URL} ...")
     bindings = fetch()
@@ -225,6 +265,7 @@ def main() -> int:
 
     rows, dropped_codes = build_rows(bindings)
     dropped_names = drop_ambiguous_names(rows)
+    changes = changed_lookups(read_table(), rows)
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     # LF, not the csv module's default CRLF: the repo normalizes line endings
@@ -252,6 +293,13 @@ def main() -> int:
             print(f"    {name}")
         if len(dropped_names) > 20:
             print(f"    ... and {len(dropped_names) - 20} more")
+    if changes:
+        # All of them, unlike the list above: each needs a look before the new
+        # table is committed.
+        print(f"  {len(changes)} name(s) the previous table could look up have changed:")
+        for entry in changes:
+            print(f"    {entry}")
+        print("  Check each one before committing the new table.")
     return 0
 
 
