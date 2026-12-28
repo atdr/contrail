@@ -86,6 +86,8 @@ need care, all verified against a real export rather than assumed:
 - **`Airline` is ICAO** (`BAW`), while TIM wants IATA (`BA`). Hence the shared
   table above. An unresolved code is left as-is and costs an exact figure, not
   the row: the route-average fallback is market-based and needs no carrier code.
+  A row that cannot be parsed is converted too, so an airline has one code
+  throughout the log.
 - **`Date` is already the local date at the origin**, matching the scheduled gate
   departure on every row of a 261-flight export. No conversion is applied to it.
 - **Times are naive local wall-clock** (`2026-09-02T07:50`), with no offset.

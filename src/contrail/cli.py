@@ -26,7 +26,7 @@ from contrail.config import (
 )
 from contrail.emissions import get_provider
 from contrail.importers import IMPORTERS, get_importer
-from contrail.importers.flighty_csv import migrate_fallback_keys
+from contrail.importers.flighty_csv import migrate_carrier_codes, migrate_fallback_keys
 from contrail.models import FlightRecord, UnparsedEvent
 from contrail.passport import DEFAULT_OUTPUT_PATH
 from contrail.passport import render_if_changed as render_passport
@@ -1402,8 +1402,9 @@ def _sync(args, config: Config) -> int:
     # run would otherwise bump sync_timestamp daily and commit in contrail-gh
     # even when not one figure moved.
     snapshot = [dict(row) for row in existing_rows]
-    # After the snapshot, so a key rewritten here reaches the file.
+    # After the snapshot, so a key or code rewritten here reaches the file.
     existing_rows = migrate_fallback_keys(existing_rows)
+    existing_rows, corrected_codes = migrate_carrier_codes(existing_rows)
 
     flights, unparsed, vouched = collect(config)
 
@@ -1446,6 +1447,11 @@ def _sync(args, config: Config) -> int:
 
     if not plan:
         print("No new or changed flights found.")
+    if corrected_codes:
+        print(
+            f"{corrected_codes} stored Flighty row(s) that could not be parsed held an ICAO "
+            "airline code; corrected to IATA."
+        )
 
     _describe(plan)
 

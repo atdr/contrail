@@ -57,12 +57,20 @@ already counts (a second source's priced row beside this one's placeholder):
 that would be two figures for one flight. Nothing else in this module touches
 a departed flight.
 
-It is safe because it isn't what the freeze protects against. The freeze exists
-for two reasons — absence from a feed is ambiguous for a past flight, and TIM
-will not re-price one — and neither is in play. A back-fill re-prices nothing and
-re-fetches nothing. Arrival only makes scheduled duration available; setting a
-cabin changes which of the per-cabin figures the row _already holds_ feeds
-`emissions_kg_actual`, which is precisely the hand edit the README documents.
+One correction happens before any of this, as the log is loaded. An `unparsed`
+Flighty row from 0.13 or earlier may hold the airline's ICAO code (`TOM`), and
+`flighty_csv.migrate_carrier_codes()` replaces it with the IATA code (`BY`) that
+every other row uses. The bundled table decides, so it needs no network and no
+export. It changes no figure and no match: an unparsed row is never matched by
+its flight number.
+
+Back-filling is safe because it isn't what the freeze protects against. The
+freeze exists for two reasons — absence from a feed is ambiguous for a past
+flight, and TIM will not re-price one — and neither is in play. A back-fill
+re-prices nothing and re-fetches nothing. Arrival only makes scheduled duration
+available; setting a cabin changes which of the per-cabin figures the row
+_already holds_ feeds `emissions_kg_actual`, which is precisely the hand edit
+the README documents.
 
 And refusing it would refuse the point. A Flighty export is typically two decades
 of flights, essentially all in the past; if the correction only applied to

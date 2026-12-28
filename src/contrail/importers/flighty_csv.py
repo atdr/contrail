@@ -243,6 +243,9 @@ class FlightyCSVImporter:
         flight_date = _parse_date(_text(row, "Date"))
         number = _text(row, "Flight")
         icao = _text(row, "Airline").upper()
+        # Before the unparsed return as well as for a parsed row, or one airline
+        # is stored under two codes.
+        carrier = self.resolver.resolve_icao(icao) or icao
 
         departure = departure_datetime(row, origin)
         arrival = arrival_datetime(row, destination)
@@ -252,9 +255,8 @@ class FlightyCSVImporter:
         # A flight number TIM cannot be asked about is not a parse: it sends the
         # number as an integer, and a whole batch fails on one bad entry.
         if not (flight_date and origin and destination and number.isdigit()):
-            return self._unparsed(row, fallback, flight_date, icao, number, origin, destination)
+            return self._unparsed(row, fallback, flight_date, carrier, number, origin, destination)
 
-        carrier = self.resolver.resolve_icao(icao) or icao
         return FlightRecord(
             source=self.id,
             source_id=self._source_id(row) or fallback,
@@ -609,3 +611,29 @@ def migrate_fallback_keys(rows: list[dict]) -> list[dict]:
             new["also_seen_as"] = relink(row["also_seen_as"])
         migrated.append(new)
     return migrated
+
+
+def migrate_carrier_codes(rows: list[dict]) -> tuple[list[dict], int]:
+    """Give stored unparsed rows the IATA airline code a parsed row would have.
+
+    0.13 and earlier stored Flighty's ICAO code on a row it could not parse, so
+    Passport counted ``TOM`` and ``BY`` as two airlines. Returns the rows and
+    how many were corrected.
+
+    This reaches departed rows, which a sync otherwise leaves alone. Nothing the
+    freeze protects is involved: an unparsed row is never matched by its flight
+    number and never priced from it. The bundled table alone decides, so no
+    network is needed, and a code it lacks stays as it is. Applied to every row
+    as loaded, so it is idempotent.
+    """
+    resolver = AirlineResolver(lookup=False)
+    migrated = []
+    corrected = 0
+    for row in rows:
+        if row.get("source") == FlightyCSVImporter.id and row.get("emissions_source") == "unparsed":
+            iata = resolver.resolve_icao(row.get("carrier_code"))
+            if iata:
+                row = {**row, "carrier_code": iata}
+                corrected += 1
+        migrated.append(row)
+    return migrated, corrected
