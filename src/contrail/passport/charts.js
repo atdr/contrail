@@ -429,7 +429,8 @@ Passport.charts = (() => {
 
   const MEASURE_NAMES = { total: "Total", distance: "Per km", duration: "Per hour" };
 
-  // A ranking entry's tooltip: the full label, its value or its breakdown,
+  // A ranking entry's tooltip: its `title` where it has a longer one than the
+  // label the chart draws, or that label in full, its value or its breakdown,
   // then how many flights it holds, its share of the period's CO2e, and the
   // measures the ranking is not sorted by, where the data allows them.
   function rankingTooltip(entry, breakdown, metric, periodKg, color) {
@@ -464,7 +465,7 @@ Passport.charts = (() => {
         value: formatRankingValue(other, measure),
       }));
     return {
-      title: entry.label,
+      title: entry.title ?? entry.label,
       rows,
       total:
         parts.length > 1
@@ -535,7 +536,7 @@ Passport.charts = (() => {
                       `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`,
                   )
                   .join(", ")}`;
-          return `${entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
+          return `${entry.title ?? entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
         })
         .join(", "),
     );
@@ -618,13 +619,18 @@ Passport.charts = (() => {
       return element;
     };
     // Each " · " part of a label wraps as a whole, so a flight breaks between
-    // its route and its date rather than inside the date.
-    const rankingLabel = (label, flag) => {
+    // its route and its date rather than inside the date. A title wraps as
+    // running text: an airport's name can take several lines on a phone.
+    const rankingLabel = ({ label, title, flag }) => {
       const element = span("ranking-label");
       if (flag) {
         const mark = span("ranking-flag", flag);
         mark.setAttribute("aria-hidden", "true");
         element.append(mark, " ");
+      }
+      if (title) {
+        element.append(title);
+        return element;
       }
       const parts = label.split(" · ");
       parts.forEach((part, index) => {
@@ -664,7 +670,7 @@ Passport.charts = (() => {
         bar.append(fill);
         row.append(
           span("ranking-rank", numbered ? String(index + 1) : ""),
-          rankingLabel(entry.label, entry.flag),
+          rankingLabel(entry),
           span("ranking-value", formatRankingValue(total, metric)),
           bar,
         );

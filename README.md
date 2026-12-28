@@ -176,8 +176,13 @@ fits the map to its routes; choosing it again opens its flights.
 
 Every bar, key entry, card, count and map route opens a panel listing
 the flights behind it, which can be sorted and searched, and each flight expands
-to show its scheduled times, TIM's figure for every cabin, the contrail impact
-and the model version. The chosen period, measures, breakdowns and open panel are
+to show its airports' names, its scheduled times, TIM's figure for every cabin,
+the contrail impact and the model version. A search matches the flight number,
+airport code, airport name, city, airline and aircraft, with or without accents
+and punctuation: "zurich" finds Zürich. Charts show airports by code; tooltips, the airports "See
+all" list and the panel add the name, and the city where the name leaves it out,
+from the bundled airport data. An airport that data does not have is shown by
+code alone. The chosen period, measures, breakdowns and open panel are
 kept in the page's address, so a reload or a bookmarked link opens the same
 view.
 

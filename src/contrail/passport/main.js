@@ -22,6 +22,7 @@
     countryName,
     countryFlag,
     routeName,
+    airportLabel,
     carrierLabel,
     flightTags,
   } = Passport.format;
@@ -372,7 +373,11 @@
     // the flight whole, but a connection ranking would count it twice.
     const airportEntries = aggregateBy(rows, (flight) => [flight.origin, flight.destination], {
       split: true,
-    });
+    }).map((entry) => ({
+      ...entry,
+      // The chart draws the short code. Its tooltip and See all add the name.
+      title: airportLabel(data.flights, entry.value),
+    }));
     const countryEntries = aggregateBy(
       rows,
       (flight) => [flight.start?.country, flight.end?.country],
