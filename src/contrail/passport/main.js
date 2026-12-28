@@ -324,10 +324,12 @@
   function showRanking(key, title, entries, breakdown, metric, periodKg, kind) {
     rankingData.set(key, { title, entries, breakdown, metric, periodKg, kind });
     if (!showEmpty($(key).closest(".ranking"), entries.length ? null : NEEDS[metric])) {
-      charts.ranking(key, entries.slice(0, 6), breakdown, metric, periodKg, kind);
+      charts.rankingList(key, entries.slice(0, 6), breakdown, metric, periodKg, kind, {
+        compact: true,
+      });
     }
-    // Shown for a short ranking too: the canvas cannot take focus, so the
-    // dialog's list of buttons is the keyboard's only way to its flights.
+    // Shown for a short ranking too: the dialog writes out what the card
+    // leaves to a tooltip, which a touch screen never shows.
     document.querySelector(`[data-ranking="${key}"]`).hidden = entries.length === 0;
   }
 
@@ -384,9 +386,9 @@
       { split: true },
     ).map((entry) => ({
       ...entry,
-      // The chart draws the name alone: Windows has no flag emoji and shows
-      // two letters instead. The flag rides along for the HTML list, which
-      // also shows the name, so a missing glyph costs nothing there.
+      // The card shows the name alone: Windows has no flag emoji and shows
+      // two letters instead. The flag rides along for the See all list, which
+      // has the room, so a missing glyph costs nothing there.
       label: countryName(entry.label),
       flag: countryFlag(entry.label),
     }));
@@ -691,7 +693,7 @@
       metric,
       ranking.periodKg,
       ranking.kind,
-      ranking.numbered !== false,
+      { numbered: ranking.numbered !== false },
     );
     $("ranking-dialog").showModal();
     $("ranking-dialog-list").parentElement.scrollTop = 0;

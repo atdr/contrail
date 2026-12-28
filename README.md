@@ -174,7 +174,8 @@ Earth projection, which keeps areas true, and fits itself to the routes of the c
 area is a route's CO2e and each airport is coloured by its share of the CO2e. Choosing an airport
 fits the map to its routes; choosing it again opens its flights.
 
-Every bar, key entry, card, count and map route opens a panel listing
+Pointing at a bar, or moving to a ranking's with the keyboard, shows its figures. Every bar, key
+entry, card, count and map route opens a panel listing
 the flights behind it, which can be sorted and searched, and each flight expands
 to show its airports' names, its scheduled times, TIM's figure for every cabin,
 the contrail impact and the model version. A search matches the flight number,

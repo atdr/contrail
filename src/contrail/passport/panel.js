@@ -267,6 +267,15 @@ Passport.panel = (() => {
   };
   let opener = null;
 
+  // Where focus returns to. A redraw, as when the colour scheme changes, can
+  // replace the opener while the panel is open: `home`, the element with an id
+  // that held it, then has a new one for the same flights.
+  function returnTo({ element: back, home }) {
+    if (back.isConnected) return back;
+    const key = CSS.escape(back.dataset.openPanel);
+    return home?.querySelector(`[data-open-panel="${key}"]`);
+  }
+
   // Lower case without accents or punctuation, so "zurich" finds Zürich,
   // "tromso" Tromsø, "st johns" St. John's and "lhr-jfk" the route. The letters
   // listed are those that are not a plain letter plus an accent.
@@ -549,7 +558,7 @@ Passport.panel = (() => {
     const filter = describe(key);
     if (!filter) return false;
     const dialog = $("flight-panel");
-    if (from && !dialog.open) opener = from;
+    if (from && !dialog.open) opener = { element: from, home: from.closest("[id]") };
     if (view.key !== key || view.year !== year || !dialog.open) {
       if (view.key !== key) {
         view.query = "";
@@ -609,7 +618,7 @@ Passport.panel = (() => {
       const back = opener;
       opener = null;
       onClose();
-      if (back?.isConnected) back.focus();
+      if (back) returnTo(back)?.focus();
     });
     // A click on the backdrop lands on the dialog itself; the sheet inside
     // fills every other point of it.
