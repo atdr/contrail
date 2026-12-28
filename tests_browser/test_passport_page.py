@@ -3,7 +3,7 @@
 The Python suite proves what goes into the page. This proves the page then
 shows it: the authored script runs without error, the controls change what
 they claim to, and nothing is fetched. Assertions read the DOM, and Chart.js's
-own record of each chart's data, rather than pixels.
+own record of the data in the charts it draws, rather than pixels.
 """
 
 from __future__ import annotations
@@ -43,6 +43,20 @@ def datasets(page: Page, canvas: str) -> dict[str, list[float]]:
             canvas,
         )
     )
+
+
+def ranking_labels(page: Page, key: str) -> list[str]:
+    return page.locator(f"#{key} .ranking-label").all_inner_texts()
+
+
+def ranking_values(page: Page, key: str) -> list[str]:
+    return page.locator(f"#{key} .ranking-value").all_inner_texts()
+
+
+def ranking_text(page: Page, key: str) -> list[str]:
+    """What each row of a card's ranking tells a screen reader after its value:
+    its breakdown, when there is one, and the details its tooltip shows."""
+    return page.locator(f"#{key} .visually-hidden").all_inner_texts()
 
 
 def total(page: Page, canvas: str) -> float:
@@ -175,11 +189,11 @@ def test_choosing_a_year_rescopes_the_totals_and_charts(open_passport):
     assert text(page, "#hero-value") == "310 kg CO₂e"
     assert text(page, "#flight-count") == "3"
     assert total(page, "pattern-chart") == 310
-    assert page.evaluate("Chart.getChart('routes').data.labels") == ["JFK ↔ LHR", "CDG ↔ LHR"]
+    assert ranking_labels(page, "routes") == ["JFK ↔ LHR", "CDG ↔ LHR"]
 
     page.get_by_role("button", name="2025", exact=True).click()
     assert text(page, "#hero-value") == "1.5 t CO₂e"
-    assert page.evaluate("Chart.getChart('routes').data.labels") == ["JFK ↔ LHR"]
+    assert ranking_labels(page, "routes") == ["JFK ↔ LHR"]
 
     page.get_by_role("button", name="All time").click()
     assert text(page, "#hero-value") == "1.8 t CO₂e"
@@ -229,7 +243,9 @@ def test_patterns_and_rankings_break_down_by_cabin_and_reason(open_passport):
     assert total(page, "pattern-chart") == 1810
 
     page.locator("#driver-tabs [data-value=cabin]").click()
-    assert datasets(page, "routes") == {"Business": [1500, 0], "Economy": [250, 60]}
+    jfk, cdg = ranking_text(page, "routes")
+    assert jfk.startswith("Economy 250 kg CO₂e, Business 1.5 t CO₂e; Flights 2, ")
+    assert cdg.startswith("Economy 60 kg CO₂e; Flight 1, ")
 
     expect(page.locator("#cabins-legend")).to_contain_text("Business")
     expect(page.locator("#cabins-legend")).to_contain_text("82.9%")
@@ -270,6 +286,13 @@ def test_a_key_appears_only_when_a_chart_is_broken_down(open_passport):
         expect(page.locator(key)).to_be_hidden()
 
 
+def segment_edges(page: Page, selector: str) -> list[list[float]]:
+    """The left and right edge of each segment of an HTML bar."""
+    return page.locator(selector).evaluate_all(
+        "els => els.map(el => el.getBoundingClientRect()).map(box => [box.left, box.right])"
+    )
+
+
 def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
     """Cabins sorted by size gave no order to read them by, and neighbouring
     blues ran together (#161). The heaviest cabin is last here, so an order by
@@ -293,16 +316,15 @@ def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
       const chart = Chart.getChart(id);
       const sets = chart.data.datasets;
       const index = sets[0].data.findIndex(value => value > 0);
-      const end = chart.options.indexAxis === "y" ? "x" : "y";
       const bars = sets.map((set, i) => chart.getDatasetMeta(i).data[index])
         .filter((bar, i) => sets[i].data[index] > 0);
-      const zero = chart.scales[end].getPixelForValue(0);
+      const zero = chart.scales.y.getPixelForValue(0);
       return bars.map((bar, i) => {
-        const space = Math.abs(bar.base - (i ? bars[i - 1][end] : zero));
+        const space = Math.abs(bar.base - (i ? bars[i - 1].y : zero));
         return space <= 0.5 ? 0 : Math.round(space * 10) / 10;
       });
     }"""
-    charts = ["trend-chart", "pattern-chart", "routes"]
+    charts = ["trend-chart", "pattern-chart"]
     for canvas in charts:
         assert page.evaluate(gaps, canvas) == [0], canvas  # a total is one whole bar
 
@@ -316,27 +338,32 @@ def test_cabins_stack_in_class_order_with_a_gap_between_them(open_passport):
         ]
         assert drawn == cabins, canvas
         assert page.evaluate(gaps, canvas) == [0, 2, 2, 2, 2], canvas
-    assert list(datasets(page, "cabins-chart")) == cabins
-    assert page.evaluate(gaps, "cabins-chart") == [0, 2, 2, 2, 2]
     key = page.locator("#cabins-legend .composition-label").all_inner_texts()
     assert [" ".join(entry.split()[1:]) for entry in key] == cabins
 
     # A redraw measures the bars again rather than shortening them further.
-    page.evaluate("() => { const c = Chart.getChart('routes'); c.update(); c.update(); }")
-    assert page.evaluate(gaps, "routes") == [0, 2, 2, 2, 2]
+    page.evaluate("() => { const c = Chart.getChart('trend-chart'); c.update(); c.update(); }")
+    assert page.evaluate(gaps, "trend-chart") == [0, 2, 2, 2, 2]
 
     page.locator("[data-ranking=routes]").evaluate("el => el.click()")
-    segments = page.locator("#ranking-dialog .ranking-segment").evaluate_all(
-        "els => els.map(el => el.getBoundingClientRect()).map(box => [box.left, box.right])"
+    drawn = page.locator("#cabins-chart .composition-segment").evaluate_all(
+        "els => els.map(el => el.dataset.openPanel)"
     )
-    assert len(segments) == 5
-    for (_, right), (left, _) in zip(segments, segments[1:], strict=False):
-        assert 1.5 < left - right < 2.5
+    assert drawn == [f"cabin:{cabin}" for cabin in cabins]
+    for bar in [
+        "#cabins-chart > *",
+        "#routes .ranking-segment",
+        "#ranking-dialog .ranking-segment",
+    ]:
+        segments = segment_edges(page, bar)
+        assert len(segments) == 5, bar
+        for (_, right), (left, _) in zip(segments, segments[1:], strict=False):
+            assert 1.5 < left - right < 2.5, bar
 
 
 def test_a_tiny_stack_segment_keeps_a_pixel_and_hatched_ones_get_a_gap(open_passport):
     """The gap comes out of the later segment, which must not vanish for it:
-    12 kg beside 1.5 t is narrower than the gap itself."""
+    2 kg beside 1.5 t is narrower than the gap itself."""
     priced = dict(origin="LHR", destination="JFK")
     page = open_passport(
         [
@@ -344,22 +371,22 @@ def test_a_tiny_stack_segment_keeps_a_pixel_and_hatched_ones_get_a_gap(open_pass
             row(
                 flight_date="2026-03-02",
                 cabin_class_known="business",
-                emissions_kg_actual="12",
+                emissions_kg_actual="2",
                 **priced,
             ),
             row(flight_date="2026-09-01", emissions_kg_actual="900", **priced),
         ]
     )
     page.locator("[data-control=driverBreakdown][data-value=cabin]").click()
+    for bar in ["#routes .ranking-segment", "#cabins-chart > *"]:
+        (_, economy_end), (base, end) = segment_edges(page, bar)
+        assert 0.9 < end - base <= 1.1 and economy_end <= base, bar
     bars = """id => {
       const chart = Chart.getChart(id);
-      const end = chart.options.indexAxis === "y" ? "x" : "y";
       return chart.data.datasets.map((set, i) => [set, chart.getDatasetMeta(i).data])
         .flatMap(([set, bars]) => bars.filter((bar, i) => set.data[i] > 0))
-        .map(bar => [bar.base, bar[end]]);
+        .map(bar => [bar.base, bar.y]);
     }"""
-    (_, economy_end), (base, end) = page.evaluate(bars, "routes")
-    assert 0.9 < end - base <= 1.1 and economy_end <= base
 
     # Completed below, upcoming hatched above; up the screen is a smaller y.
     (_, completed_top), (upcoming_base, _) = page.evaluate(bars, "trend-chart")
@@ -367,15 +394,13 @@ def test_a_tiny_stack_segment_keeps_a_pixel_and_hatched_ones_get_a_gap(open_pass
 
 
 def hover(page: Page, canvas: str, index: int) -> None:
-    """Move the mouse onto the middle of bar `index` of the chart `canvas`."""
+    """Move the mouse onto the middle of column `index` of the chart `canvas`."""
     x, y = page.evaluate(
         """([id, index]) => {
           const chart = Chart.getChart(id);
           const box = chart.canvas.getBoundingClientRect();
-          const bar = chart.getDatasetMeta(0).data[index];
-          const across = chart.options.indexAxis === 'y';
-          return [box.left + (across ? chart.chartArea.left + 4 : bar.x),
-                  box.top + (across ? bar.y : (chart.chartArea.top + chart.chartArea.bottom) / 2)];
+          return [box.left + chart.getDatasetMeta(0).data[index].x,
+                  box.top + (chart.chartArea.top + chart.chartArea.bottom) / 2];
         }""",
         [canvas, index],
     )
@@ -425,7 +450,8 @@ def test_a_ranking_tooltip_gives_the_entry_in_full(open_passport, page):
     page = open_passport()
     page.locator("#driver-tabs [data-value=cabin]").click()
     page.locator("#routes").scroll_into_view_if_needed()
-    hover(page, "routes", 0)  # JFK-LHR: 1.5 t business, 250 kg economy
+    first = page.locator("#routes .ranking-row").first  # JFK-LHR: 1.5 t business, 250 kg economy
+    first.locator(".ranking-label").hover()  # the row answers, not only its bar
     assert tooltip_lines(page)[:6] == [
         "JFK ↔ LHR",
         "Economy 0.3 t",
@@ -437,9 +463,21 @@ def test_a_ranking_tooltip_gives_the_entry_in_full(open_passport, page):
     details = page.locator(".chart-tooltip .tooltip-details").inner_text()
     assert "g/km" in details and "kg/hr" in details
     # The tooltip is hidden from assistive technology, so the same details
-    # are in the canvas's accessible name.
-    label = page.locator("#routes").get_attribute("aria-label")
-    assert "Flights 2, Share of CO₂e 96.7%" in label
+    # are in the row's own text.
+    assert "Flights 2, Share of CO₂e 96.7%" in ranking_text(page, "routes")[0]
+    page.keyboard.press("Escape")
+    expect(page.locator(".chart-tooltip")).to_be_hidden()
+
+    # The keyboard gets it on focus, and it goes with the focus.
+    page.locator("[data-ranking=routes]").focus()
+    page.keyboard.press("Tab")
+    assert tooltip_lines(page)[0] == "JFK ↔ LHR"
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator(".chart-tooltip")).to_be_hidden()
+
+    # A composition segment has one too.
+    page.locator("#cabins-chart > *").last.hover()
+    assert tooltip_lines(page) == ["Business", "CO₂e 1.5 t", "Share 82.9%"]
 
     # The chart tooltip and the map's are one style.
     style = """el => {
@@ -559,9 +597,7 @@ def test_flight_dates_read_in_the_locale(open_passport):
     reader's locale. They all use the locale now."""
     page = open_passport()
     expect(page.locator("#heaviest-total p")).to_have_text("1.5 t CO₂e · BA1 · 10 May 2025")
-    assert page.evaluate("Chart.getChart('flights').data.labels[0]") == (
-        "BA1 · LHR–JFK · 10 May 2025"
-    )
+    assert ranking_labels(page, "flights")[0] == "BA1 · LHR–JFK · 10 May 2025"
 
 
 @pytest.mark.parametrize("timezone", ["America/Los_Angeles", "Pacific/Kiritimati"])
@@ -578,11 +614,11 @@ def test_a_flight_date_never_moves_a_day(browser, tmp_path, timezone):
         context.close()
 
 
-def test_ranking_labels_fit_one_shared_gutter(open_passport, page):
+def test_ranking_bars_start_together_under_their_full_labels(open_passport, page):
     """At 390px the ranking axes cut long labels off on the left, and each
     chart sized its own gutter, so neighbouring bars started at different x.
-    Every ranking now shares one gutter and cuts a label to fit it, keeping
-    the full label for the tooltip."""
+    Every bar now starts at its card's edge, the longest as wide as the card,
+    and a long label wraps above its bar rather than being cut."""
     page.set_viewport_size(VIEWPORTS["mobile"])
     long_name = "Boeing 787-10 Dreamliner with a very long name"
     rows = [
@@ -598,33 +634,18 @@ def test_ranking_labels_fit_one_shared_gutter(open_passport, page):
         *fixture_rows(),
     ]
     page = open_passport(rows)
-    rankings = ["routes", "carriers", "aircraft", "flights"]
-    gutters = {
-        page.evaluate("id => Chart.getChart(id).scales.y.width", canvas) for canvas in rankings
-    }
-    assert len(gutters) == 1, gutters
-
-    for canvas in [*rankings, "airports", "countries"]:
-        overflow = page.evaluate(
-            """id => {
-              const chart = Chart.getChart(id);
-              const scale = chart.scales.y;
-              chart.ctx.font = `12px ${Chart.defaults.font.family}`;
-              // Labels are right-aligned at their translation; each must
-              // start inside the canvas and the scale.
-              return scale.getLabelItems()
-                .filter(item => item.options.translation[0]
-                  - chart.ctx.measureText(item.label).width < scale.left)
-                .map(item => item.label);
-            }""",
-            canvas,
+    for key in ["routes", "carriers", "aircraft", "flights", "airports", "countries"]:
+        card = page.locator(".ranking", has=page.locator(f"#{key}")).bounding_box()
+        edges = segment_edges(page, f"#{key} .ranking-segment")
+        assert all(left == pytest.approx(card["x"], abs=0.5) for left, _ in edges), key
+        assert max(right for _, right in edges) == pytest.approx(card["x"] + card["width"], abs=0.5)
+        overflow = page.locator(f"#{key} .ranking-row").evaluate_all(
+            "rows => rows.filter(row => row.scrollWidth > row.clientWidth).length"
         )
-        assert overflow == [], canvas
+        assert overflow == 0, key
 
-    aircraft = page.evaluate("Chart.getChart('aircraft').scales.y.ticks.map(tick => tick.label)")
-    assert aircraft[0].endswith("…") and long_name.startswith(aircraft[0][:-1])
-    assert page.evaluate("Chart.getChart('aircraft').data.labels[0]") == long_name
-    assert page.evaluate("Chart.getChart('flights').scales.y.ticks[0].label").startswith("EK2107")
+    assert ranking_labels(page, "aircraft")[0] == long_name
+    assert ranking_labels(page, "flights")[0].startswith("EK2107")
 
 
 def test_unknown_ranks_last_and_grey_whatever_its_size(open_passport):
@@ -646,24 +667,23 @@ def test_unknown_ranks_last_and_grey_whatever_its_size(open_passport):
     rows[-1]["emissions_kg_actual"] = "5000"
     page = open_passport(rows)
 
-    labels = page.evaluate("Chart.getChart('aircraft').data.labels")
+    colour = "segments => segments.map(segment => getComputedStyle(segment).backgroundColor)"
+    labels = ranking_labels(page, "aircraft")
     assert labels[0] == "Airbus A326"
     assert "Unknown" not in labels  # the top six are all known
-    colours = page.evaluate("Chart.getChart('aircraft').data.datasets[0].backgroundColor")
+    colours = page.locator("#aircraft .ranking-segment").evaluate_all(colour)
     assert len(set(colours)) == 1
 
     page.locator("[data-ranking=aircraft]").click()
     shown = page.locator("#ranking-dialog-list .ranking-label").all_inner_texts()
     assert shown[-1] == "Unknown" and len(shown) == 8
-    fills = page.locator("#ranking-dialog-list .ranking-segment").evaluate_all(
-        "segments => segments.map(segment => getComputedStyle(segment).backgroundColor)"
-    )
+    fills = page.locator("#ranking-dialog-list .ranking-segment").evaluate_all(colour)
     assert fills[-1] == "rgb(118, 130, 123)" and fills[0] != fills[-1]
 
     page = open_passport(rows[-2:], name="two.html")
-    assert page.evaluate("Chart.getChart('aircraft').data.labels") == ["Airbus A326", "Unknown"]
-    colours = page.evaluate("Chart.getChart('aircraft').data.datasets[0].backgroundColor")
-    assert colours[1] == "#76827b" and colours[0] != colours[1]
+    assert ranking_labels(page, "aircraft") == ["Airbus A326", "Unknown"]
+    colours = page.locator("#aircraft .ranking-segment").evaluate_all(colour)
+    assert colours[1] == "rgb(118, 130, 123)" and colours[0] != colours[1]
 
 
 def test_unknown_reason_is_the_last_category(open_passport):
@@ -675,8 +695,8 @@ def test_unknown_reason_is_the_last_category(open_passport):
 
 
 def test_country_charts_name_countries_without_flags(open_passport):
-    """Windows draws a flag emoji as two letters, so the canvas showed
-    "GB United Kingdom". The chart names the country; the See all list,
+    """Windows draws a flag emoji as two letters, so the card showed
+    "GB United Kingdom". The card names the country; the See all list,
     where the name is also shown, keeps the flag."""
     rows = [
         row(
@@ -689,7 +709,7 @@ def test_country_charts_name_countries_without_flags(open_passport):
         for index, destination in enumerate(["JFK", "CDG", "AMS", "FRA", "MAD", "FCO", "DXB"])
     ]
     page = open_passport(rows)
-    labels = page.evaluate("Chart.getChart('countries').data.labels")
+    labels = ranking_labels(page, "countries")
     assert labels[:3] == ["United Kingdom", "United Arab Emirates", "Italy"]
     assert all(label.isascii() for label in labels), labels
 
@@ -700,9 +720,8 @@ def test_country_charts_name_countries_without_flags(open_passport):
 
 
 def test_a_short_ranking_still_has_see_all_for_the_keyboard(open_passport):
-    """The canvas cannot take focus, so See all, whose rows are buttons, is
-    the keyboard's way to a ranking's flights however short it is. Only a
-    ranking with nothing in it has none."""
+    """See all writes out what the card leaves to a tooltip, so a ranking has
+    it however short it is. Only a ranking with nothing in it has none."""
     page = open_passport()
     see_all = page.locator("[data-ranking=routes]")
     expect(see_all).to_be_visible()
@@ -732,9 +751,8 @@ def test_charts_follow_a_scheme_change_while_open(open_passport, page):
         "() => Chart.getChart('trend-chart').options.scales.x.ticks.color === 'rgb(165, 178, 170)'"
     )
     assert page.evaluate(tick, "pattern-chart") == "rgb(165, 178, 170)"
-    assert page.evaluate("Chart.getChart('routes').options.scales.y.ticks.color") == (
-        "rgb(241, 246, 242)"
-    )
+    segment = page.locator("#cabins-chart > *").first  # Economy
+    expect(segment).to_have_css("background-color", "rgb(163, 224, 254)")
     assert page.evaluate("Chart.getChart('trend-chart').options.scales.y.grid.color") != light_grid
 
 
@@ -1111,7 +1129,8 @@ def test_long_figures_stay_on_one_line_inside_their_cards(open_passport, page, w
               if (right > edge + 0.6) faults.push(`${selector} passes its card by ${right - edge}`);
             }
           };
-          inside(".network-cuts > *, .network-cuts .see-all, .network-cuts canvas", "section");
+          inside(".network-cuts > *, .network-cuts .see-all", "section");
+          inside(".network-cuts .ranking-row", "section");
           inside(".quality-group h3, .quality-group span, .quality-group strong", ".quality-group");
           inside(".quality-total strong", ".quality-total");
           inside(".summary-item strong", "section");
@@ -1162,19 +1181,21 @@ def close_panel(page: Page) -> None:
     expect(page.locator("#flight-panel")).to_be_hidden()
 
 
-def click_bar(page: Page, canvas: str, index: int) -> None:
-    """Click the middle of bar `index`, or its row's label on a ranking."""
-    page.locator(f"#{canvas}").scroll_into_view_if_needed()
+def click_bar(page: Page, bars: str, index: int) -> None:
+    """Click a ranking's row `index`, or the column `index` of a chart."""
+    rows = page.locator(f"#{bars} .ranking-row")
+    if rows.count():
+        rows.nth(index).click()
+        return
+    page.locator(f"#{bars}").scroll_into_view_if_needed()
     x, y = page.evaluate(
         """([id, index]) => {
           const chart = Chart.getChart(id);
           const box = chart.canvas.getBoundingClientRect();
-          const bar = chart.getDatasetMeta(0).data[index];
-          const across = chart.options.indexAxis === 'y';
-          return [box.left + (across ? chart.chartArea.left + 4 : bar.x),
-                  box.top + (across ? bar.y : chart.chartArea.bottom - 2)];
+          return [box.left + chart.getDatasetMeta(0).data[index].x,
+                  box.top + chart.chartArea.bottom - 2];
         }""",
-        [canvas, index],
+        [bars, index],
     )
     page.mouse.click(x, y)
 
@@ -1228,7 +1249,7 @@ def test_an_airline_is_named_only_where_its_flights_agree(open_passport, page):
             flown("2026-03-01", "LX", "SWR", "200"),
         ]
     )
-    assert page.evaluate("Chart.getChart('carriers').data.labels") == ["Qantas Airways (QF)", "LX"]
+    assert ranking_labels(page, "carriers") == ["Qantas Airways (QF)", "LX"]
     click_bar(page, "carriers", 0)
     panel_says(page, "Qantas Airways (QF)", "2 flights")
     close_panel(page)
@@ -1259,8 +1280,7 @@ def test_a_flight_whose_airline_is_not_known_is_not_given_another_s_name(open_pa
 
 
 def test_a_see_all_row_opens_its_flights_and_escape_returns_to_it(open_passport):
-    """The dialog's rows are buttons, the keyboard's way into a ranking that
-    is otherwise drawn on a canvas. The panel opens over the dialog, and
+    """The dialog's rows are buttons, as the card's are. The panel opens over the dialog, and
     Escape closes only the panel and puts focus back on the row."""
     destinations = ["JFK", "CDG", "SIN", "AMS", "DXB", "HND", "SYD", "LAX"]
     rows = [
@@ -2294,16 +2314,16 @@ def test_connection_rankings_have_a_per_km_and_per_hour_measure(open_passport):
     page = open_passport()
     page.locator("#network-metric-tabs [data-value=distance]").click()
     pressed(page, "#network-metric-tabs [data-value=distance]")
-    labels = page.evaluate("Chart.getChart('airports').data.labels")
-    values = page.evaluate("Chart.getChart('airports').data.datasets[0].data")
-    by_airport = dict(zip(labels, values, strict=True))
+    labels = ranking_labels(page, "airports")
+    by_airport = dict(zip(labels, ranking_values(page, "airports"), strict=True))
     jfk_km = great_circle_km("JFK", "LHR")
-    assert by_airport["JFK"] == pytest.approx(1750 * 1000 / (2 * jfk_km))
+    shown = float(by_airport["JFK"].removesuffix(" g/km"))
+    assert shown == pytest.approx(1750 * 1000 / (2 * jfk_km), abs=0.05)
     # Ranked by that measure: CDG's short hop is the most per km.
     assert labels[0] == "CDG"
     page.locator("#network-metric-tabs [data-value=duration]").click()
     # Only the two JFK flights have both times.
-    assert sorted(page.evaluate("Chart.getChart('airports').data.labels")) == ["JFK", "LHR"]
+    assert sorted(ranking_labels(page, "airports")) == ["JFK", "LHR"]
     # The drivers' measure is its own.
     pressed(page, "#driver-metric-tabs [data-value=total]")
 
@@ -2910,19 +2930,22 @@ def test_splitting_a_flight_leaves_per_km_and_per_hour_values_unchanged(open_pas
     hours = 8  # 10:00 +01:00 to 13:00 -04:00, 09:00 to 17:00 UTC
 
     page.locator("#network-metric-tabs [data-value=distance]").click()
-    for canvas in ("airports", "countries"):
-        assert datasets(page, canvas)["Total"] == pytest.approx([1000 * 1000 / km] * 2)
+    for key in ("airports", "countries"):
+        values = [float(value.removesuffix(" g/km")) for value in ranking_values(page, key)]
+        assert values == pytest.approx([1000 * 1000 / km] * 2, abs=0.05)
 
     page.locator("#network-metric-tabs [data-value=duration]").click()
-    for canvas in ("airports", "countries"):
-        assert datasets(page, canvas)["Total"] == pytest.approx([1000 / hours] * 2)
+    for key in ("airports", "countries"):
+        assert ranking_values(page, key) == [f"{1000 / hours:g} kg/hr"] * 2
 
 
 def test_the_cabin_split_halves_with_the_flight(open_passport):
     page = open_passport(one_flight(cabin_class_known="business"))
     page.locator("#pattern-breakdown-tabs [data-value=cabin]").click()
-    assert datasets(page, "airports") == {"Business": [500, 500]}
-    assert datasets(page, "countries") == {"Business": [500, 500]}
+    for key in ("airports", "countries"):
+        rows = ranking_text(page, key)
+        assert len(rows) == 2
+        assert all(line.startswith("Business 500 kg CO₂e; Flight 1, ") for line in rows)
 
 
 def test_the_maps_airport_dots_split_a_flight_between_its_ends(open_passport):

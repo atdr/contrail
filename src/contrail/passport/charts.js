@@ -1,6 +1,7 @@
 // Charts: Chart.js defaults, theme, plugins, and every chart Passport draws.
 // Each canvas gets one chart, made on its first draw and updated in place on
-// every draw after.
+// every draw after. The rankings and the cabin and reason bars have no axis to
+// draw, so they are HTML, which the keyboard reaches and paper reflows.
 Passport.charts = (() => {
   "use strict";
 
@@ -47,14 +48,17 @@ Passport.charts = (() => {
   const probe = document.createElement("span");
   probe.hidden = true;
   document.body.append(probe);
-  function resolveColor(color) {
+  function resolveColor(color, forced = "auto") {
     probe.style.color = color;
+    probe.style.forcedColorAdjust = forced;
     return getComputedStyle(probe).color;
   }
   const themeColor = (name) => resolveColor(`var(${name})`);
-  // As #rrggbb, which is what hatchPattern() and dim() add an alpha to.
+  // As #rrggbb, which is what hatchPattern() and dim() add an alpha to. These
+  // are category colours, which forced colours leave alone so that they still
+  // match their key.
   const canvasColor = (color) =>
-    `#${resolveColor(color)
+    `#${resolveColor(color, "none")
       .match(/\d+/g)
       .slice(0, 3)
       .map((channel) => Number(channel).toString(16).padStart(2, "0"))
@@ -70,14 +74,14 @@ Passport.charts = (() => {
 
   const charts = new Map();
 
-  // One HTML tooltip for every chart and the map, styled by the
-  // stylesheet in place of Chart.js's own canvas box: a black 12px panel
+  // One HTML tooltip for every chart, every HTML bar and the map, styled by
+  // the stylesheet in place of Chart.js's own canvas box: a black 12px panel
   // that matched nothing else on the page. Each chart says what to show with a
   // `build(items)` that returns tooltipContent()'s input, or null for none.
   const tip = document.createElement("div");
   tip.className = "chart-tooltip";
-  // Hidden from assistive technology: each canvas carries the same figures
-  // in its aria-label (rankingTooltip's details included), and a live region would read every
+  // Hidden from assistive technology: a canvas carries the same figures in its
+  // aria-label and an HTML bar in its text, and a live region would read every
   // hover.
   tip.setAttribute("aria-hidden", "true");
   tip.hidden = true;
@@ -100,10 +104,10 @@ Passport.charts = (() => {
     }
   }
 
-  // Above (x, y) where there is room, below it where not, and always
+  // Above (x, y) where there is room, below (x, bottom) where not, and always
   // inside the viewport, which on a phone is narrower than a tooltip
   // centred on a bar near the edge.
-  function placeAt(x, y) {
+  function placeAt(x, y, bottom = y) {
     const margin = 8;
     const { width, height } = tip.getBoundingClientRect();
     const left = Math.min(Math.max(x - width / 2, margin), window.innerWidth - width - margin);
@@ -111,7 +115,7 @@ Passport.charts = (() => {
     // Index interaction can pick a point whose caret is below the viewport
     // when a chart is only partly on screen, so either choice is clamped to
     // the bottom edge as well as the top.
-    const preferred = above >= margin ? above : y + 12;
+    const preferred = above >= margin ? above : bottom + 12;
     const top = Math.min(preferred, window.innerHeight - height - margin);
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.floor(Math.max(top, margin))}px`;
@@ -123,15 +127,39 @@ Passport.charts = (() => {
     placeAt(canvas.left + tooltip.caretX, canvas.top + tooltip.caretY);
   }
 
-  // The same tooltip for something drawn outside Chart.js, the map: the
-  // content tooltipContent() takes, at a point in the viewport, for the element
-  // `owner`.
-  function showTooltipAt(content, x, y, owner) {
+  // The same tooltip for something drawn outside Chart.js, the map or an HTML
+  // bar: the content tooltipContent() takes, at a point in the viewport, for
+  // the element `owner`. `bottom` is where it goes below from, if not `y`.
+  function showTooltipAt(content, x, y, owner, bottom = y) {
     hideTooltip();
     tip.replaceChildren(tooltipContent(content));
     tip.hidden = false;
     tipOwner = owner;
-    placeAt(x, y);
+    placeAt(x, y, bottom);
+  }
+
+  // Gives an HTML bar the tooltip a chart's bar has: while the pointer moves
+  // anywhere over `element`, and while the keyboard has focus on it. `build()`
+  // returns its content, and `place()` its x, y and bottom.
+  function tooltipOn(element, build, place) {
+    const show = () => {
+      if (tipOwner === element) return;
+      const [x, y, bottom] = place();
+      showTooltipAt(build(), x, y, element, bottom);
+    };
+    element.addEventListener("pointermove", (event) => {
+      // A finger is on its way to a tap or a scroll, not hovering.
+      if (event.pointerType !== "touch") show();
+    });
+    element.addEventListener("pointerleave", () => hideTooltip(element));
+    // Focus can scroll the element into view, and a scroll hides the tooltip.
+    // Its event comes before the next frame's callbacks, so show it then.
+    element.addEventListener("focus", () => {
+      requestAnimationFrame(() => {
+        if (element.matches(":focus-visible")) show();
+      });
+    });
+    element.addEventListener("blur", () => hideTooltip(element));
   }
 
   // A tooltip row's swatch: the bar's own colour, or the dataset's `swatch`
@@ -186,6 +214,15 @@ Passport.charts = (() => {
     if (!ownerElement()?.contains(event.target)) hideTooltip();
   });
   document.addEventListener("pointerleave", () => hideTooltip());
+  // A dialog takes focus as it opens and covers the tooltip, so hide it then.
+  // Escape below can therefore never meet both: with a dialog open it only
+  // closes the dialog, and otherwise it only hides the tooltip.
+  document.addEventListener("focusin", (event) => {
+    if (event.target.closest("dialog")) hideTooltip();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideTooltip();
+  });
 
   // What a click on a chart opens: main.js hands in its panel opener, which
   // takes a filter key and the element to return focus to.
@@ -195,14 +232,12 @@ Passport.charts = (() => {
   };
   const panelKey = (kind, value) => `${kind}:${value}`;
 
-  // A click handler for a bar chart along `axis`, the axis its categories
-  // sit on. The category is read from the pointer's position on that axis,
-  // not from the bar under it, so a click on a short bar's row or on its
-  // label counts too. `pick(index)` does the rest.
-  function clickAlong(axis, pick) {
+  // A click handler for a period chart. The category is read from the
+  // pointer's position along the x axis, not from the bar under it, so a click
+  // above a short bar or on its label counts too. `pick(index)` does the rest.
+  function clickAlong(pick) {
     return (event, _elements, chart) => {
-      const scale = chart.scales[axis];
-      const index = Math.round(scale.getValueForPixel(axis === "y" ? event.y : event.x));
+      const index = Math.round(chart.scales.x.getValueForPixel(event.x));
       if (!(index >= 0 && index < chart.data.labels.length)) return;
       hideTooltip();
       pick(index, chart);
@@ -228,40 +263,6 @@ Passport.charts = (() => {
     },
   });
 
-  // Every ranking chart's label gutter, the same share of its width within
-  // fixed bounds, so rankings of one width start their bars at one x rather
-  // than each sizing a gutter to its own longest label.
-  const rankingGutter = (chart) => Math.round(Math.min(220, Math.max(96, chart.width * 0.44)));
-
-  const fits = (ctx, text, width) => ctx.measureText(text).width <= width;
-  const firstParts = (label, count) => label.split(" · ").slice(0, count).join(" · ");
-
-  // Labels are cut to `width` px in ctx's current font. Whole " · " parts go
-  // from the end first, the same number from every label so a ranking reads
-  // as one list: a flight keeps its number and route before its date. Then a
-  // label still too long loses characters and ends in an ellipsis.
-  function sharedParts(ctx, labels, width) {
-    const most = Math.max(1, ...labels.map((label) => label.split(" · ").length));
-    for (let count = most; count > 1; count -= 1) {
-      if (labels.every((label) => fits(ctx, firstParts(label, count), width))) return count;
-    }
-    return 1;
-  }
-
-  function fitLabel(ctx, label, width, parts) {
-    const kept = firstParts(label, parts);
-    if (fits(ctx, kept, width)) return kept;
-    const characters = Array.from(kept);
-    let low = 0;
-    let high = characters.length;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (fits(ctx, `${characters.slice(0, middle).join("").trimEnd()}…`, width)) low = middle;
-      else high = middle - 1;
-    }
-    return `${characters.slice(0, low).join("").trimEnd()}…`;
-  }
-
   // Draw `configuration` on the canvas `id`. The first call makes the chart;
   // later calls swap its data and options and redraw it in place. Plugins are
   // fixed when the chart is made, so a plugin that needs this draw's figures
@@ -276,33 +277,6 @@ Passport.charts = (() => {
     existing.options = configuration.options;
     existing.update("none");
   }
-
-  // A value at the end of each horizontal bar: `totals` and `metric` from
-  // chart.data.valueLabels.
-  const rankingValueLabels = {
-    id: "passport-ranking-value-labels",
-    afterDatasetsDraw(chart) {
-      const { totals, metric } = chart.data.valueLabels;
-      const { ctx } = chart;
-      ctx.save();
-      ctx.fillStyle = chartTheme().text;
-      ctx.font = `500 12px ${chartFont}`;
-      totals.forEach((total, index) => {
-        const bars = chart.data.datasets
-          .map((_, datasetIndex) => chart.getDatasetMeta(datasetIndex).data[index])
-          .filter(Boolean);
-        const anchor = bars.reduce(
-          (furthest, bar) => (!furthest || bar.x > furthest.x ? bar : furthest),
-          null,
-        );
-        if (!anchor) return;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(formatRankingValue(total, metric), anchor.x + 8, anchor.y);
-      });
-      ctx.restore();
-    },
-  };
 
   // A mass above each vertical stack: `totals` and `unit` from
   // chart.data.valueLabels. Drawn newest first, each kept inside the canvas
@@ -373,18 +347,18 @@ Passport.charts = (() => {
   // before it ends. The bar itself is shortened rather than edged in the
   // card's colour, so the card shows through in either scheme and a hatched
   // segment keeps its outline. A segment is never cut below 1px, and the first
-  // of a stack, which is all of an unstacked bar, is left whole.
+  // of a stack, which is all of an unstacked bar, is left whole. The HTML bars
+  // keep the same gap and minimum in the stylesheet.
   const SEGMENT_GAP = 2;
   const segmentGaps = {
     id: "passport-segment-gaps",
     afterDatasetsUpdate(chart) {
-      const end = chart.options.indexAxis === "y" ? "x" : "y";
       const started = new Set();
       chart.data.datasets.forEach((dataset, datasetIndex) => {
         chart.getDatasetMeta(datasetIndex).data.forEach((bar, index) => {
           if (!(dataset.data[index] > 0)) return;
           if (started.has(index)) {
-            const length = bar[end] - bar.base;
+            const length = bar.y - bar.base;
             const gap = Math.min(SEGMENT_GAP, Math.max(0, Math.abs(length) - 1));
             bar.base += Math.sign(length) * gap;
           }
@@ -394,20 +368,12 @@ Passport.charts = (() => {
     },
   };
 
-  function stackedBorderRadius(axis, radius = 7) {
+  function stackedBorderRadius(radius = 7) {
     return (context) => {
       const active = context.chart.data.datasets
         .map((dataset, index) => (Number(dataset.data[context.dataIndex]) > 0 ? index : null))
         .filter((index) => index !== null);
       const last = active.at(-1);
-      if (axis === "y") {
-        return {
-          topLeft: 0,
-          bottomLeft: 0,
-          topRight: context.datasetIndex === last ? radius : 0,
-          bottomRight: context.datasetIndex === last ? radius : 0,
-        };
-      }
       return {
         bottomLeft: 0,
         bottomRight: 0,
@@ -435,7 +401,7 @@ Passport.charts = (() => {
   const MEASURE_NAMES = { total: "Total", distance: "Per km", duration: "Per hour" };
 
   // A ranking entry's tooltip: its `title` where it has a longer one than the
-  // label the chart draws, or that label in full, its value or its breakdown,
+  // label a card draws, or that label in full, its value or its breakdown,
   // then how many flights it holds, its share of the period's CO2e, and the
   // measures the ranking is not sorted by, where the data allows them.
   function rankingTooltip(entry, breakdown, metric, periodKg, color) {
@@ -492,128 +458,45 @@ Passport.charts = (() => {
   }
 
   // rankingTooltip's details as one line of text, for the places a hover
-  // never reaches: a canvas's aria-label and each "See all" row.
+  // never reaches: each ranking row, for a screen reader on the page and for
+  // everyone in the "See all" dialog.
   const rankingDetailsText = (entry, breakdown, metric, periodKg) =>
     rankingTooltip(entry, breakdown, metric, periodKg)
       .details.map((detail) => `${detail.label} ${detail.value}`)
       .join(", ");
 
-  // `kind` is the flight panel filter an entry's bar opens, on entry.value.
-  function ranking(id, entries, breakdown, metric, periodKg, kind) {
-    const theme = chartTheme();
-    const totals = entries.map((entry) => rankingMetricValue(entry, metric));
-    const maximum = Math.max(1, ...totals);
-    const categories = rankingCategories(entries, breakdown, metric);
-    const datasets =
-      breakdown === "total"
-        ? [
-            {
-              label: "Total",
-              data: totals,
-              backgroundColor: entries.map((entry) => entryColor(entry.label)),
-              hoverBackgroundColor: entries.map((entry) => entryColor(entry.label)),
-              borderSkipped: false,
-              borderRadius: { topLeft: 0, bottomLeft: 0, topRight: 7, bottomRight: 7 },
-              barPercentage: 0.72,
-            },
-          ]
-        : categories.map((category) => ({
-            label: category,
-            data: entries.map((entry) => rankingCategoryValue(entry, breakdown, category, metric)),
-            backgroundColor: breakdownColor(breakdown, category),
-            hoverBackgroundColor: breakdownColor(breakdown, category),
-            borderSkipped: false,
-            borderRadius: stackedBorderRadius("y"),
-            barPercentage: 0.72,
-          }));
-    $(id).setAttribute("role", "img");
-    $(id).setAttribute(
-      "aria-label",
-      entries
-        .map((entry) => {
-          const categoriesText =
-            breakdown === "total"
-              ? ""
-              : `; ${categories
-                  .filter((label) => entry[breakdown].has(label))
-                  .map(
-                    (label) =>
-                      `${label} ${formatRankingValue(rankingCategoryValue(entry, breakdown, label, metric), metric, true)}`,
-                  )
-                  .join(", ")}`;
-          return `${entry.title ?? entry.label}: ${formatRankingValue(rankingMetricValue(entry, metric), metric, true)}${categoriesText}; ${rankingDetailsText(entry, breakdown, metric, periodKg)}`;
-        })
-        .join(", "),
-    );
-    draw(id, {
-      type: "bar",
-      data: {
-        labels: entries.map((entry) => entry.label),
-        datasets,
-        valueLabels: { totals, metric },
-      },
-      plugins: [segmentGaps, rankingValueLabels],
-      options: {
-        animation: false,
-        responsive: true,
-        maintainAspectRatio: false,
-        indexAxis: "y",
-        interaction: { mode: "index", axis: "y", intersect: false },
-        onClick: clickAlong("y", (index, chart) =>
-          select(panelKey(kind, entries[index].value), chart.canvas),
-        ),
-        layout: { padding: { right: metric === "total" ? 58 : 88 } },
-        plugins: {
-          legend: { display: false },
-          // The whole row answers, not only the bar: a short bar is a
-          // small target.
-          tooltip: tooltipOptions((items) => {
-            const entry = entries[items[0].dataIndex];
-            return rankingTooltip(entry, breakdown, metric, periodKg, entryColor(entry.label));
-          }),
-        },
-        scales: {
-          x: { display: false, stacked: true, beginAtZero: true, max: maximum * 1.24 },
-          y: {
-            stacked: true,
-            // No tick marks: they take 8px of the gutter even with the grid
-            // hidden, which is room the labels were measured to have.
-            grid: { display: false, drawTicks: false },
-            border: { display: false },
-            afterFit: (scale) => {
-              scale.width = rankingGutter(scale.chart);
-            },
-            ticks: {
-              autoSkip: false,
-              color: theme.text,
-              font: { size: TICK_SIZE },
-              callback(value) {
-                const { ctx } = this.chart;
-                const width = rankingGutter(this.chart) - this.options.ticks.padding - 2;
-                ctx.save();
-                ctx.font = `${TICK_SIZE}px ${chartFont}`;
-                const parts = sharedParts(ctx, this.chart.data.labels, width);
-                const label = fitLabel(ctx, this.getLabelForValue(value), width, parts);
-                ctx.restore();
-                return label;
-              },
-            },
-          },
-        },
-      },
-    });
-  }
+  // The breakdown in words, for a screen reader: "Economy 250 kg CO₂e, ...".
+  const breakdownText = (parts, metric) =>
+    parts
+      .map(([category, value]) => `${category} ${formatRankingValue(value, metric, true)}`)
+      .join(", ");
 
-  // A whole ranking as an HTML list in the element `id`: rank, label, value,
-  // and a bar sized in CSS, split by category when a breakdown is chosen.
-  // HTML rather than a canvas because a canvas tall enough for every flight
-  // in a long log passes iOS Safari's canvas size limit and draws blank.
-  // Each row is a button that opens the flight panel for its entry, so the
-  // dialog is also the keyboard's way into a ranking drawn on a canvas.
+  // A ranking as an HTML list in the element `id`: rank, label, value, and a
+  // bar sized in CSS, split by category when a breakdown is chosen. HTML
+  // rather than a canvas because a canvas cannot take focus or reflow, and one
+  // tall enough for every flight in a long log passes iOS Safari's canvas size
+  // limit and draws blank. Each row is a button that opens the flight panel
+  // for its entry, `kind` being the filter it opens on entry.value.
   // `numbered` false leaves the rank column blank, for a list in its own
   // order, such as months in calendar order, where a rank would mislead.
-  function rankingList(id, entries, breakdown, metric, periodKg, kind, numbered = true) {
+  // `compact` is a card's short list: no rank or flag, and the figures the
+  // dialog spells out are a tooltip, with the same text for screen readers.
+  function rankingList(
+    id,
+    entries,
+    breakdown,
+    metric,
+    periodKg,
+    kind,
+    { numbered = true, compact = false } = {},
+  ) {
     const list = $(id);
+    // A redraw replaces every row, so take down a tooltip that would be left
+    // describing one, and keep the keyboard on the entry it was on.
+    if (list.contains(ownerElement())) hideTooltip();
+    const held = list.contains(document.activeElement)
+      ? document.activeElement.dataset.openPanel
+      : null;
     const totals = entries.map((entry) => rankingMetricValue(entry, metric));
     const maximum = Math.max(0, ...totals);
     const categories = rankingCategories(entries, breakdown, metric);
@@ -674,97 +557,100 @@ Passport.charts = (() => {
         });
         bar.append(fill);
         row.append(
-          span("ranking-rank", numbered ? String(index + 1) : ""),
-          rankingLabel(entry),
+          ...(compact ? [] : [span("ranking-rank", numbered ? String(index + 1) : "")]),
+          // The card has room for an airport's code alone.
+          rankingLabel(compact ? { label: entry.label } : entry),
           span("ranking-value", formatRankingValue(total, metric)),
           bar,
         );
+        const details = rankingDetailsText(entry, breakdown, metric, periodKg);
+        if (compact) {
+          const split = breakdown === "total" ? "" : `${breakdownText(present, metric)}; `;
+          const { label, title = label } = entry;
+          const name = title === label ? "" : `${title}; `;
+          row.append(span("visually-hidden", `${name}${split}${details}`));
+          tooltipOn(
+            row,
+            () => rankingTooltip(entry, breakdown, metric, periodKg, entryColor(entry.label)),
+            // Over the bar's end, or the middle of its segments' ends, and
+            // clear of the row, whose own label sits above its bar.
+            () => {
+              const box = row.getBoundingClientRect();
+              const ends = [...fill.children].map((part) => part.getBoundingClientRect().right);
+              const x = ends.length
+                ? ends.reduce((value, end) => value + end, 0) / ends.length
+                : bar.getBoundingClientRect().left;
+              return [x, box.top + 10, box.bottom - 10];
+            },
+          );
+          return item;
+        }
         // A breakdown is spelled out under the bar, not left to colour or a
         // hover title: touch screens never show a title, and screen readers
         // need the figures as text.
         if (breakdown !== "total") {
-          const details = span("ranking-breakdown");
+          const categoryList = span("ranking-breakdown");
           present.forEach(([category, value, color]) => {
             const item = span("ranking-breakdown-item");
             const swatch = span("ranking-swatch");
             swatch.style.background = color;
             swatch.setAttribute("aria-hidden", "true");
             item.append(swatch, `${category} ${formatRankingValue(value, metric)}`);
-            details.append(item);
+            categoryList.append(item);
           });
-          row.append(details);
+          row.append(categoryList);
         }
-        // What a hover shows on the chart, visible here, where no hover is.
-        row.append(span("ranking-details", rankingDetailsText(entry, breakdown, metric, periodKg)));
+        // What a hover shows on the page, visible here, where no hover is.
+        row.append(span("ranking-details", details));
         return item;
       }),
     );
+    if (held) {
+      [...list.querySelectorAll(".ranking-row")]
+        .find((row) => row.dataset.openPanel === held)
+        ?.focus({ preventScroll: true });
+    }
   }
 
   function composition(id, entries, kind) {
     const total = entries.reduce((value, entry) => value + entry[1], 0);
-    $(`${id}-chart`).setAttribute("role", "img");
-    $(`${id}-chart`).setAttribute(
+    const bar = $(`${id}-chart`);
+    if (bar.contains(ownerElement())) hideTooltip();
+    bar.setAttribute("role", "img");
+    bar.setAttribute(
       "aria-label",
       entries
         .map(([label, kg]) => `${label}: ${formatNumber(total ? (kg / total) * 100 : 0, 1)}%`)
         .join(", "),
     );
-    draw(`${id}-chart`, {
-      type: "bar",
-      data: {
-        labels: [""],
-        datasets: entries.map(([label, kg], index) => ({
-          label,
-          data: [kg],
-          backgroundColor: breakdownColor(kind, label),
-          hoverBackgroundColor: breakdownColor(kind, label),
-          borderSkipped: false,
-          borderRadius:
-            index === 0
-              ? { topLeft: 14, bottomLeft: 14 }
-              : index === entries.length - 1
-                ? { topRight: 14, bottomRight: 14 }
-                : 0,
-          barThickness: 28,
-        })),
-      },
-      plugins: [segmentGaps],
-      options: {
-        animation: false,
-        responsive: true,
-        maintainAspectRatio: false,
-        indexAxis: "y",
-        onClick(event, _elements, chart) {
-          const [hit] = chart.getElementsAtEventForMode(
-            event,
-            "nearest",
-            { intersect: true, axis: "x" },
-            false,
+    // The segments take clicks but no focus: the key's rows below are buttons
+    // for the same categories.
+    bar.replaceChildren(
+      ...entries
+        .filter(([, kg]) => kg > 0)
+        .map(([label, kg]) => {
+          const segment = document.createElement("span");
+          segment.className = "composition-segment";
+          segment.dataset.openPanel = panelKey(kind, label);
+          segment.style.width = `${(kg / total) * 100}%`;
+          segment.style.background = categoryColor(kind, label);
+          tooltipOn(
+            segment,
+            () => ({
+              title: label,
+              rows: [
+                { label: "CO₂e", value: formatMassText(kg), color: categoryColor(kind, label) },
+                { label: "Share", value: `${formatNumber((kg / total) * 100, 1)}%` },
+              ],
+            }),
+            () => {
+              const box = segment.getBoundingClientRect();
+              return [box.right, box.top + box.height / 2];
+            },
           );
-          if (!hit) return;
-          hideTooltip();
-          select(panelKey(kind, entries[hit.datasetIndex][0]), chart.canvas);
-        },
-        plugins: {
-          legend: { display: false },
-          tooltip: tooltipOptions(([item]) => ({
-            title: item.dataset.label,
-            rows: [
-              { label: "CO₂e", value: formatMassText(item.raw), color: swatchOf(item) },
-              {
-                label: "Share",
-                value: `${formatNumber(total ? (item.raw / total) * 100 : 0, 1)}%`,
-              },
-            ],
-          })),
-        },
-        scales: {
-          x: { display: false, stacked: true, max: total || 1 },
-          y: { display: false, stacked: true },
-        },
-      },
-    });
+          return segment;
+        }),
+    );
 
     const legend = $(`${id}-legend`);
     legend.replaceChildren();
@@ -863,7 +749,7 @@ Passport.charts = (() => {
           backgroundColor: breakdownColor(breakdown, category),
           hoverBackgroundColor: breakdownColor(breakdown, category),
           borderSkipped: false,
-          borderRadius: stackedBorderRadius("x"),
+          borderRadius: stackedBorderRadius(),
           barPercentage: 0.66,
         })),
         valueLabels: { totals, unit: maximum >= 1000 ? "t" : "kg" },
@@ -874,9 +760,7 @@ Passport.charts = (() => {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
-        onClick: clickAlong("x", (index, chart) =>
-          select(panelKey(kind, labels[index]), chart.canvas),
-        ),
+        onClick: clickAlong((index, chart) => select(panelKey(kind, labels[index]), chart.canvas)),
         layout: { padding: { top: 28 } },
         plugins: {
           legend: { display: false },
@@ -964,7 +848,7 @@ Passport.charts = (() => {
           backgroundColor: fill,
           hoverBackgroundColor: fill,
           borderSkipped: false,
-          borderRadius: stackedBorderRadius("x"),
+          borderRadius: stackedBorderRadius(),
           barPercentage: 0.72,
         },
         {
@@ -982,7 +866,7 @@ Passport.charts = (() => {
           borderColor: fill,
           borderWidth: 1,
           borderSkipped: false,
-          borderRadius: stackedBorderRadius("x"),
+          borderRadius: stackedBorderRadius(),
           barPercentage: 0.72,
         },
       ];
@@ -1000,7 +884,7 @@ Passport.charts = (() => {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
-        onClick: clickAlong("x", (index) => onYear(series[index].year)),
+        onClick: clickAlong((index) => onYear(series[index].year)),
         layout: { padding: { top: 28 } },
         plugins: {
           legend: { display: false },
@@ -1027,7 +911,6 @@ Passport.charts = (() => {
 
   return {
     onSelect,
-    ranking,
     rankingList,
     composition,
     legend,
