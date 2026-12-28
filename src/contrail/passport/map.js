@@ -18,7 +18,7 @@
 Passport.map = (() => {
   "use strict";
 
-  const { formatMassText, formatNumber, massUnit } = Passport.format;
+  const { airportTitle, formatMassText, formatNumber, massUnit } = Passport.format;
   const { pricedCompleted } = Passport.aggregate;
 
   const SVG = "http://www.w3.org/2000/svg";
@@ -265,7 +265,7 @@ Passport.map = (() => {
   });
 
   const airportTooltip = (airport) => ({
-    title: airport.iata,
+    title: airportTitle(airport),
     rows: [
       { label: "CO₂e", value: formatMassText(airport.kg) },
       { label: "Routes", value: formatNumber(airport.routes.length) },
@@ -276,7 +276,7 @@ Passport.map = (() => {
   const plural = (count, noun) => `${formatNumber(count)} ${noun}${count === 1 ? "" : "s"}`;
 
   const airportName = (airport) =>
-    `${airport.iata}: ${formatMassText(airport.kg)} CO₂e, ${plural(airport.routes.length, "route")}, ${plural(airport.flights, "flight")}`;
+    `${airportTitle(airport)}: ${formatMassText(airport.kg)} CO₂e, ${plural(airport.routes.length, "route")}, ${plural(airport.flights, "flight")}`;
 
   function render(scope) {
     ({ routes, airports } = collect(scope));

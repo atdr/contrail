@@ -20,6 +20,8 @@ Passport.panel = (() => {
     weekdayName,
     countryName,
     routeName,
+    airportTitle,
+    airportLabel,
     visualCategory,
     carrierLabel,
     UNKNOWN,
@@ -46,6 +48,7 @@ Passport.panel = (() => {
     route: { eyebrow: "Route", match: (value) => (f) => f.route === value },
     airport: {
       eyebrow: "Airport",
+      label: (code) => airportLabel(flights, code),
       // A missing code is the Unknown entry the split rankings give its half.
       ends: (f) => [f.origin || UNKNOWN, f.destination || UNKNOWN],
       match: (value) => (f) =>
@@ -264,23 +267,40 @@ Passport.panel = (() => {
   };
   let opener = null;
 
-  // Lower-cased text a search matches against, made once per flight.
+  // Lower case without accents or punctuation, so "zurich" finds Zürich,
+  // "tromso" Tromsø, "st johns" St. John's and "lhr-jfk" the route. The letters
+  // listed are those that are not a plain letter plus an accent.
+  const LETTERS = { ø: "o", đ: "d", ð: "d", ł: "l", ı: "i", þ: "th", æ: "ae", œ: "oe", ß: "ss" };
+  const plain = (text) =>
+    text
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[øđðłıþæœß]/g, (letter) => LETTERS[letter])
+      .replace(/['’‘`]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+
+  // The plain text a search matches against, made once per flight.
   const searchText = new WeakMap();
   function haystack(flight) {
     if (!searchText.has(flight)) {
       searchText.set(
         flight,
-        [
-          flight.flight,
-          flight.route,
-          routeName(flight),
-          flight.carrier,
-          flight.carrierName,
-          flight.aircraft,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
+        plain(
+          [
+            flight.flight,
+            flight.route,
+            routeName(flight),
+            flight.start?.name,
+            flight.end?.name,
+            flight.carrier,
+            flight.carrierName,
+            flight.aircraft,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        ),
       );
     }
     return searchText.get(flight);
@@ -390,6 +410,8 @@ Passport.panel = (() => {
       "Route",
       `${routeName(flight)}${flight.distanceKm ? ` · ${formatNumber(flight.distanceKm)} km great-circle` : ""}`,
     );
+    if (flight.start?.name) add("From", airportTitle(flight.start));
+    if (flight.end?.name) add("To", airportTitle(flight.end));
     add("Scheduled departure", formatScheduled(flight.departure) || "Not stated");
     add("Scheduled arrival", formatScheduled(flight.arrival) || "Not stated");
     add(
@@ -473,7 +495,8 @@ Passport.panel = (() => {
   }
 
   function drawRows() {
-    const terms = view.query.toLowerCase().split(/\s+/).filter(Boolean);
+    // Split first: "787-8" is one term, not "787" and an 8 found anywhere.
+    const terms = view.query.split(/\s+/).map(plain).filter(Boolean);
     const shown = terms.length
       ? view.list.filter((flight) => terms.every((term) => haystack(flight).includes(term)))
       : view.list.slice();

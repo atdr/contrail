@@ -16,6 +16,7 @@ import pytest
 from conftest import CSP_REPORT, NOW, fixture_rows, row
 from playwright.sync_api import Page, expect
 
+import contrail.passport as passport
 from contrail.passport import great_circle_km, render
 
 VIEWPORTS = {
@@ -23,6 +24,11 @@ VIEWPORTS = {
     "mobile": {"width": 390, "height": 844},
     "narrow": {"width": 320, "height": 640},
 }
+
+# Two airports as the page names them. New York is added because the airport's
+# own name leaves it out.
+LHR = "LHR · London Heathrow Airport"
+JFK = "JFK · John F Kennedy International Airport, New York"
 
 
 def text(page: Page, selector: str) -> str:
@@ -1566,13 +1572,13 @@ def test_a_map_airport_focuses_first_and_opens_its_flights_second(open_passport)
     expect(airport(page, "LHR")).to_have_attribute("aria-current", "true")
 
     airport(page, "LHR").click()
-    panel_says(page, "LHR", "3 flights")
+    panel_says(page, LHR, "3 flights")
     expect(page.locator("#flight-panel-kind")).to_have_text("Airport")
     close_panel(page)
     expect(airport(page, "LHR")).to_be_focused()
 
     page.locator("#map-focus-flights").click()
-    panel_says(page, "LHR", "3 flights")
+    panel_says(page, LHR, "3 flights")
 
 
 def test_a_map_route_opens_its_flights(open_passport):
@@ -1786,7 +1792,7 @@ def test_the_keyboard_reaches_and_operates_the_map(open_passport, page):
 
     page.keyboard.press("Enter")
     page.keyboard.press("Enter")
-    panel_says(page, "JFK", "2 flights")
+    panel_says(page, JFK, "2 flights")
     close_panel(page)
     expect(airport(page, "JFK")).to_be_focused()
 
@@ -2009,6 +2015,175 @@ def test_the_flight_list_sorts_and_searches(open_passport):
     expect(page.locator("#flight-panel-rows tr")).to_have_count(1)
     page.locator("#flight-panel-search").fill("zzz")
     expect(page.locator("#flight-panel-empty")).to_have_text("No flights match that search.")
+
+    # An airport's name, and its city where the name leaves it out.
+    for query, route_shown in (
+        ("gaulle", "LHR → CDG"),
+        ("PÁRIS", "LHR → CDG"),
+        ("new york", "LHR → JFK"),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([route_shown])
+
+
+@pytest.mark.both_formats
+def test_an_airport_s_name_is_beside_its_code_and_charts_keep_the_code(open_passport, page):
+    """Codes alone sent a reader to look up the less familiar ones. A code the
+    bundled data does not have, XXX here, is shown as it is."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    rows = [*fixture_rows(), row(flight_date="2026-07-02", origin="LHR", destination="XXX")]
+    rows[-1]["emissions_kg_actual"] = "10"
+    page = open_passport(rows)
+    assert page.evaluate("Chart.getChart('airports').data.labels") == ["LHR", "JFK", "CDG", "XXX"]
+    airport(page, "JFK").hover()
+    assert tooltip_lines(page)[0] == JFK
+    page.locator("#airports").scroll_into_view_if_needed()
+    hover(page, "airports", 0)
+    assert tooltip_lines(page)[0] == LHR
+
+    assert list(ranking_rows(page, "airports")) == [
+        LHR,
+        JFK,
+        "CDG · Charles de Gaulle International Airport, Paris",
+        "XXX",
+    ]
+    page.locator("#ranking-dialog-list button").last.click()
+    panel_says(page, "XXX", "2 flights")
+    page.locator(".flight-toggle", has_text="LHR → XXX").click()
+    facts = page.locator(".flight-facts > div")
+    expect(facts.filter(has=page.get_by_text("From", exact=True))).to_have_text(f"From{LHR}")
+    expect(facts.filter(has=page.get_by_text("To", exact=True))).to_have_count(0)
+
+
+def test_the_search_ignores_accents_in_the_name_and_in_the_query(open_passport):
+    """The bundled data writes Tromsø and Kraków with accents but Zurich
+    without, so a reader cannot know which to type. ø is a letter of its own
+    rather than an o with an accent, so it is folded separately."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination)
+        for destination in ("TOS", "KRK", "ZRH")
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, code in (
+        ("tromso", "TOS"),
+        ("TROMSØ", "TOS"),
+        ("krakow", "KRK"),
+        ("kraków", "KRK"),
+        ("zurich", "ZRH"),
+        ("Zürich", "ZRH"),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
+
+
+def test_the_search_ignores_punctuation_in_the_name_and_in_the_query(open_passport):
+    """Dinard is Dinard-Pleurtuit in its airport's name and Dinard/Pleurtuit as
+    a city, and only the name is on the page."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination)
+        for destination in ("DNR", "YYT", "JFK")
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, code in (
+        ("Dinard/Pleurtuit", "DNR"),
+        ("dinard pleurtuit", "DNR"),
+        ("St. John's", "YYT"),
+        ("st johns", "YYT"),
+        ("lhr-jfk", "JFK"),
+        ("John F Kennedy", "JFK"),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text([f"LHR → {code}"])
+
+
+def test_a_search_for_a_hyphenated_type_keeps_it_in_one_piece(open_passport):
+    """ "787" and "8" apart are both in every 787, whose own name holds an 8."""
+    rows = [
+        row(flight_date="2026-05-01", origin="LHR", destination=destination, aircraft_type=kind)
+        for destination, kind in (
+            ("BOS", "Boeing 787-8"),
+            ("JFK", "Boeing 787-9"),
+            ("ORD", "Boeing 787-10"),
+        )
+    ]
+    page = open_passport(rows)
+    page.locator("#flight-count").click()
+    for query, codes in (
+        ("787-8", ["BOS"]),
+        ("787-9", ["JFK"]),
+        ("jfk 787-9", ["JFK"]),
+        ("787-8 jfk", []),
+        ("787", ["BOS", "JFK", "ORD"]),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        expect(page.locator("#flight-panel-rows .cell-route")).to_have_text(
+            [f"LHR → {code}" for code in codes]
+        )
+
+
+def name_airport(monkeypatch, code: str, name: str) -> None:
+    """Give one bundled airport another name, and a city that name lacks."""
+    real = passport.details_for
+    renamed = {**real(code), "name": name, "city": "Nowhere"}
+    monkeypatch.setattr(
+        passport, "details_for", lambda iata: renamed if iata == code else real(iata)
+    )
+
+
+def test_an_airport_name_that_holds_html_is_shown_as_text(open_passport, page, monkeypatch):
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    name_airport(monkeypatch, "JFK", "<img src=x onerror=alert(1)></script><b>Field</b>")
+    title = "JFK · <img src=x onerror=alert(1)></script><b>Field</b>, Nowhere"
+    page = open_passport(one_flight())
+
+    airport(page, "JFK").hover()
+    assert tooltip_lines(page)[0] == title
+    assert title in ranking_rows(page, "airports")
+    page.locator("#ranking-dialog-list button", has_text="JFK").click()
+    panel_says(page, title, "1 flight")  # a list of one opens with its facts shown
+    fact = page.locator(".flight-facts > div").filter(has=page.get_by_text("To", exact=True))
+    expect(fact).to_have_text(f"To{title}")
+    assert page.locator("body img").count() == 0
+
+
+def test_a_long_airport_name_fits_a_320px_phone(open_passport, page, monkeypatch):
+    """The longest bundled names are about 90 characters, and some hold one
+    long hyphenated word. Each place that shows one wraps it instead."""
+    page.set_viewport_size(VIEWPORTS["narrow"])
+    name = f"{'Abdulaziz' * 5} International Airport (under construction, opening late 2026)"
+    assert len(name) >= 90
+    name_airport(monkeypatch, "JFK", name)
+    page = open_passport(one_flight())
+    fits = "el => el.scrollWidth <= el.clientWidth"
+
+    # Sent to the dot where it is: hovering would scroll to the map first, and
+    # a scroll takes the tooltip down.
+    dot = airport(page, "JFK").locator(".airport-dot")
+    at = dot.bounding_box()
+    dot.dispatch_event("pointermove", {"clientX": at["x"], "clientY": at["y"]})
+    assert tooltip_lines(page)[0] == f"JFK · {name}, Nowhere"
+    tip = page.locator(".chart-tooltip")
+    box = tip.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= VIEWPORTS["narrow"]["width"]
+    assert tip.evaluate(fits)
+
+    page.locator("[data-ranking=airports]").click()
+    entry = page.locator("#ranking-dialog-list .ranking-label", has_text="JFK")
+    expect(entry).to_be_visible()
+    assert entry.evaluate(fits)
+    assert page.locator("#ranking-dialog-list").evaluate(
+        "el => el.parentElement.scrollWidth <= el.parentElement.clientWidth"
+    )
+
+    entry.click()
+    expect(page.locator("#flight-panel-title")).to_contain_text(name)
+    for part in ("#flight-panel-title", ".panel-scroll"):
+        assert page.locator(part).evaluate(fits), part
+    fact = page.locator(".flight-facts > div").filter(has=page.get_by_text("To", exact=True))
+    assert fact.evaluate(fits)
+    assert sideways_scroll(page) <= 0
 
 
 def test_the_phone_sort_select_offers_every_header_order(open_passport, page):
@@ -2701,7 +2876,7 @@ def test_one_flights_shares_add_up_to_a_whole_across_airports_and_countries(open
     page = open_passport(one_flight())
 
     airports = ranking_rows(page, "airports")
-    assert shares(airports) == {"LHR": 50.0, "JFK": 50.0}
+    assert shares(airports) == {LHR: 50.0, JFK: 50.0}
     assert all("500 kg" in line and "Flight 1" in line for line in airports.values())
     page.keyboard.press("Escape")
 
@@ -2715,7 +2890,10 @@ def test_one_flights_shares_add_up_to_a_whole_across_airports_and_countries(open
 def test_a_domestic_flight_gives_all_of_its_co2e_to_its_one_country(open_passport):
     page = open_passport(one_flight("MAN"))
 
-    assert shares(ranking_rows(page, "airports")) == {"LHR": 50.0, "MAN": 50.0}
+    assert shares(ranking_rows(page, "airports")) == {
+        LHR: 50.0,
+        "MAN · Manchester Airport": 50.0,
+    }
     page.keyboard.press("Escape")
 
     countries = ranking_rows(page, "countries")
@@ -2749,9 +2927,9 @@ def test_the_cabin_split_halves_with_the_flight(open_passport):
 
 def test_the_maps_airport_dots_split_a_flight_between_its_ends(open_passport):
     page = open_passport(one_flight())
-    for iata in ("LHR", "JFK"):
+    for iata, name in (("LHR", LHR), ("JFK", JFK)):
         expect(airport(page, iata)).to_have_attribute(
-            "aria-label", re.compile(rf"^{iata}: 500 kg CO₂e,")
+            "aria-label", re.compile(rf"^{re.escape(name)}: 500 kg CO₂e,")
         )
     airport(page, "LHR").hover()
     assert "CO₂e 500 kg" in tooltip_lines(page)
@@ -2762,7 +2940,7 @@ def test_an_end_with_no_country_gives_its_half_to_unknown(open_passport):
     """The half stays with its end, so the shares still add up to the whole."""
     page = open_passport(one_flight("XXX"))
 
-    assert shares(ranking_rows(page, "airports")) == {"LHR": 50.0, "XXX": 50.0}
+    assert shares(ranking_rows(page, "airports")) == {LHR: 50.0, "XXX": 50.0}
     page.keyboard.press("Escape")
 
     countries = shares(ranking_rows(page, "countries"))

@@ -129,6 +129,18 @@ Passport.format = (() => {
 
   const routeName = (flight) => `${flight.origin || "?"} → ${flight.destination || "?"}`;
 
+  // An airport where there is room for more than its code: "LHR · London
+  // Heathrow Airport", or the code alone where the bundled data has no name.
+  const airportTitle = ({ iata, name }) => (name ? `${iata} · ${name}` : iata);
+
+  // The same for a code, which may be one that no flight has: a link to an
+  // airport's flights is typed or pasted by hand.
+  function airportLabel(flights, code) {
+    const flight = flights.find(({ origin, destination }) => [origin, destination].includes(code));
+    const airport = flight?.origin === code ? flight.start : flight?.end;
+    return airportTitle(airport || { iata: code });
+  }
+
   // An airline as the rankings and panels name it: every flight under the code
   // counts together, so it is named only if the flights that have a name agree.
   // Two airlines that used one code at different times leave the code alone.
@@ -323,6 +335,8 @@ Passport.format = (() => {
     isUnknown,
     unknownLast,
     routeName,
+    airportTitle,
+    airportLabel,
     carrierLabel,
     cssColor,
     categoryColor,

@@ -225,6 +225,28 @@ def test_a_flight_carries_what_its_detail_view_shows():
     assert flight["arrival"] == "2026-03-05T08:15+00:00"
 
 
+@pytest.mark.parametrize(
+    ("name", "city", "shown"),
+    [
+        ("London Heathrow Airport", "London", "London Heathrow Airport"),
+        ("Narita International Airport", "Tokyo", "Narita International Airport, Tokyo"),
+        # Said already, but with other punctuation or accents.
+        ("Dinard-Pleurtuit Airport", "Dinard/Pleurtuit", "Dinard-Pleurtuit Airport"),
+        ("Sao Paulo Airport", "São Paulo", "Sao Paulo Airport"),
+        # Only part of a longer word, so not said.
+        ("Baliceston Airport", "Balice", "Baliceston Airport, Balice"),
+        ("", "Tokyo", "Tokyo"),
+        ("", "", None),
+    ],
+)
+def test_an_airport_s_city_is_added_only_where_its_name_leaves_it_out(
+    monkeypatch, name, city, shown
+):
+    entry = {"lat": 1, "lon": 2, "country": "GB", "name": name, "city": city}
+    monkeypatch.setattr(passport, "details_for", lambda _iata: entry)
+    assert build_data([row()], NOW)["airports"]["JFK"]["name"] == shown
+
+
 def test_facts_a_flight_lacks_are_left_out_of_the_payload():
     """Every flight is embedded, so a key that would only say null costs
     bytes on every one of them. The page reads a missing key as unknown."""

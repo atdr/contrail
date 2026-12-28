@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from datetime import UTC, date, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -52,6 +53,24 @@ def _instant(value) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _words(text: str) -> str:
+    """Lower case words alone, without accents or punctuation, each between
+    spaces, so one text can be looked for in another whole word by whole word."""
+    decomposed = unicodedata.normalize("NFD", text.casefold())
+    plain = "".join(letter for letter in decomposed if not unicodedata.combining(letter))
+    return " ".join(["", *re.findall(r"[^\W_]+", plain), ""])
+
+
+def _airport_name(entry: dict) -> str | None:
+    """An airport's name, then its city where the name does not say it:
+    "London Heathrow Airport", but "Narita International Airport, Tokyo"."""
+    name = (entry.get("name") or "").strip()
+    city = (entry.get("city") or "").strip()
+    if name and city and _words(city) not in _words(name):
+        return f"{name}, {city}"
+    return name or city or None
+
+
 def _airport(iata: str) -> dict | None:
     entry = details_for(iata)
     if not entry:
@@ -64,6 +83,7 @@ def _airport(iata: str) -> dict | None:
         "lat": round(lat, 5),
         "lon": round(lon, 5),
         "country": entry.get("country") or None,
+        "name": _airport_name(entry),
     }
 
 
