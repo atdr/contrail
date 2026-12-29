@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from contrail.config import lookup_type
+from contrail.schema import CSV_FIELDS
 from contrail.storage.base import Storage
 from contrail.storage.local_csv import (
-    CSV_FIELDS,
-    STATUS_CANCELLED,
     LocalCSVStorage,
     actual_kg,
     is_cancelled,
@@ -95,7 +94,6 @@ __all__ = [
     "RAW_LOGS",
     "STORAGES",
     "default_path",
-    "STATUS_CANCELLED",
     "LocalCSVStorage",
     "Storage",
     "get_raw_log",

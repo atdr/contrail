@@ -16,7 +16,12 @@ class Storage(Protocol):
     """
 
     def load(self) -> list[dict]:
-        """Return every row currently stored, as dicts keyed by column name."""
+        """Return every row currently stored, as dicts keyed by column name.
+
+        A backend may also set ``warnings``, a list of lines about values that
+        ``schema.unrecognized`` finds, for the CLI to print. It never refuses a
+        row over one or changes the value.
+        """
         ...
 
     def save(self, rows: Sequence[dict]) -> None:

@@ -27,6 +27,7 @@ import requests
 
 from contrail import net
 from contrail.models import EmissionsResult, FlightRecord
+from contrail.schema import EmissionsSource
 
 TIM_BASE_URL = "https://travelimpactmodel.googleapis.com/v1"
 BATCH_SIZE = 200  # flights per TIM API request
@@ -175,7 +176,7 @@ def _exact_result(entry: dict, grams: dict) -> EmissionsResult:
     provenance = _provenance(entry)
     bucket = details.get("contrailsImpactBucket") or ""
     return EmissionsResult(
-        method="exact",
+        method=EmissionsSource.EXACT,
         model_version=entry.get("modelVersion"),
         grams_first=grams.get("first"),
         grams_business=grams.get("business"),
@@ -256,10 +257,10 @@ class TIMEmissionsProvider:
             fallback = typical.get(flight.key)
             grams = (fallback or {}).get("emissionsGramsPerPax")
             if not grams:
-                results[flight.key] = EmissionsResult(method="no_data")
+                results[flight.key] = EmissionsResult(method=EmissionsSource.NO_DATA)
                 continue
             results[flight.key] = EmissionsResult(
-                method="typical_route_average",
+                method=EmissionsSource.TYPICAL_ROUTE_AVERAGE,
                 model_version=(fallback or {}).get("modelVersion"),
                 grams_first=grams.get("first"),
                 grams_business=grams.get("business"),

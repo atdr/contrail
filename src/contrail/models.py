@@ -5,13 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-# Cabin classes contrail knows about, in the order TIM reports them.
-CABIN_CLASSES = ("first", "business", "premium_economy", "economy")
-
-# Why the trip was taken, where a source says. Not every source does, and no
-# figure depends on it — it is there so business travel can be split out of a
-# total by whatever reads the CSV.
-FLIGHT_REASONS = ("business", "leisure")
+from contrail.schema import EmissionsSource
 
 
 @dataclass
@@ -29,7 +23,7 @@ class FlightRecord:
     # states a time. flight_date stays the local calendar date, because that is
     # what TIM asks for and what the log sorts on.
     departure_time: datetime | None = None
-    cabin_class: str | None = None  # set only if the source knows what was actually flown
+    cabin_class: str | None = None  # a schema.CabinClass, if the source knows it
     # On a codeshare the ticket shows a marketing flight (IB3643) that is really
     # operated by someone else (BA458). TIM's field is `operatingCarrierCode`,
     # and it only prices the operating flight, so keep both: carrier_code and
@@ -37,7 +31,7 @@ class FlightRecord:
     operating_carrier_code: str | None = None
     operating_flight_number: str | None = None
     aircraft_type: str | None = None  # as the source names it; TIM never names one
-    flight_reason: str | None = None  # "business" | "leisure", if the source says
+    flight_reason: str | None = None  # a schema.FlightReason, if the source says
     # Stated by the source, as opposed to inferred from a flight disappearing.
     cancelled: bool = False
     # Keys of other entries found to be this same flight. Populated when two
@@ -149,14 +143,14 @@ class EmissionsResult:
     same reason.
     """
 
-    method: str  # "exact" | "typical_route_average" | "no_data"
+    method: EmissionsSource
     model_version: str | None = None
     grams_first: int | None = None
     grams_business: int | None = None
     grams_premium_economy: int | None = None
     grams_economy: int | None = None
-    data_source: str | None = None  # TIM | EASA
-    contrails_impact: str | None = None  # negligible | moderate | severe
+    data_source: str | None = None  # a schema.EmissionsDataSource
+    contrails_impact: str | None = None  # a schema.ContrailsImpact
     distance_km: int | None = None
     aircraft_match: str | None = None  # e.g. AIRCRAFT_MAPPING_EXACT
     raw: dict = field(default_factory=dict)

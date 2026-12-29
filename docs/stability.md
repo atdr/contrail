@@ -21,6 +21,9 @@ look of Passport, and you should be the one who decides when that happens.
 - **An existing value keeps its meaning**, such as `cancelled` in `status` or
   `exact` in `emissions_source`. A minor version may add a new value, so treat
   one you do not know as unknown rather than as an error.
+- **The way a value is written may change in a minor version**, such as `126`
+  instead of `126.0`, as long as it means the same. Compare numbers and times by
+  what they mean, not as text.
 - **The existing `source` values do not change**: `tripit_ical`, `flighty_csv` and
   `openflights_csv`. A minor version that adds an importer adds a value.
 - **`source_id` keeps matching the flight it was written for.** It is the

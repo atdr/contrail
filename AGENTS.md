@@ -159,7 +159,8 @@ Two keys, and the difference matters:
   400, what gets kept, and the open question about timing
 - [docs/resync.md](docs/resync.md) — what a sync may change, the freeze boundary,
   cancellation, matching one flight across two sources
-- [docs/storage.md](docs/storage.md) — CSV invariants and why there's no total
+- [docs/storage.md](docs/storage.md) — where the columns and their values
+  are defined, CSV invariants, and why there's no total
 - [docs/tripit-api.md](docs/tripit-api.md) — investigated, not used, and why
 - [docs/stability.md](docs/stability.md) — what 1.x promises not to break, and so
   what needs a new major version

@@ -20,6 +20,22 @@ for every airport pair when the HTML is generated. `distance_km` remains the
 distance TIM reported as provenance for its emissions calculation, and Passport
 does not overwrite or substitute it.
 
+## Where the columns are defined
+
+`LogRow` in `src/contrail/schema.py` is a [Pydantic](https://docs.pydantic.dev/)
+model of one row. It gives each column its type and meaning, and its fields are
+the columns in order: `CSV_FIELDS` is built from it. The fixed values, such as
+the kinds of estimate, are enums beside it. Add a column or a value there, then
+in the README's table and, for a kind of estimate, in Passport's `panel.js`.
+Tests fail if either is missed. A row is built from a flight in `rows.py`.
+
+The model only describes and checks. Sync still reads, compares and writes dicts
+of strings. When a log is loaded, `unrecognized()` lists the values the model
+does not accept, and the CLI prints them as warnings. It never refuses a log or
+changes a value, because a newer contrail or Google may have written something
+this version does not know. Each column accepts whatever the code that reads it
+accepts, so a value that works draws no warning: `Business` is a cabin.
+
 ## No running total
 
 There is no `cumulative_*` column, and one shouldn't be added. A stored

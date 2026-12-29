@@ -321,9 +321,9 @@ removed at 1.0. [docs/config.md](docs/config.md) is the full reference.
 | `departure_time`                                                     | Departure as an instant, in the origin's own timezone. Blank for all-day events                            |
 | `arrival_time`                                                       | Arrival as an instant, in the destination's own timezone. Blank when the source does not state one         |
 | `status`                                                             | Blank normally; `cancelled` if an upcoming flight vanished from the feed, or its source says it was        |
-| `cabin_class_known`                                                  | The cabin flown, if a source reported one, else blank                                                      |
+| `cabin_class_known`                                                  | `first`, `business`, `premium_economy`, `economy` or `private`, if known, else blank                       |
 | `aircraft_type`                                                      | The airframe, as the source names it. TIM never names one                                                  |
-| `flight_reason`                                                      | `business` or `leisure`, if the source says                                                                |
+| `flight_reason`                                                      | `business`, `leisure`, `personal` or `crew`, if the source says                                            |
 | `emissions_source`                                                   | `exact`, `typical_route_average`, `unparsed`, or `no_data`                                                 |
 | `model_version`                                                      | Full TIM version, e.g. `3.0.0+20260814`. `+dated` is the dataset. From 4.0 includes short-lived pollutants |
 | `emissions_data_source`                                              | `TIM` or `EASA`                                                                                            |
@@ -333,6 +333,9 @@ removed at 1.0. [docs/config.md](docs/config.md) is the full reference.
 | `emissions_kg_first` / `_business` / `_premium_economy` / `_economy` | Per-passenger CO2e by cabin, in kg                                                                         |
 | `emissions_kg_actual`                                                | The cabin actually flown if known, else economy — **the per-flight figure to sum**                         |
 | `raw_summary`                                                        | Original source text, useful for `unparsed` rows                                                           |
+
+A value contrail does not recognize, such as a cabin of `busness`, gets a warning on stderr that names
+the line, the column and the value. The value stays in the file and the exit code does not change.
 
 ### What a sync may change
 

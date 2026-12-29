@@ -20,7 +20,8 @@ from contrail.cli import (
     reconcile,
 )
 from contrail.models import EmissionsResult, FlightRecord, UnparsedEvent
-from contrail.storage import total_kg
+from contrail.schema import CSV_FIELDS
+from contrail.storage import LocalCSVStorage, total_kg
 
 # Captured at import, before the autouse fixture below replaces the module
 # attribute: `_now` exists to be monkeypatched, so this is the only handle on
@@ -2664,3 +2665,34 @@ def test_a_log_from_before_the_icao_column_is_left_alone_with_no_code_to_add(env
     before = path.read_bytes()
     run_sync(["sync"])
     assert path.read_bytes() == before
+
+
+def test_a_misspelt_cabin_is_warned_about_once_and_kept(env, capsys):
+    run_sync(["sync"])
+    path = env / "flight_emissions.csv"
+    rows = read_csv(path)
+    rows[0]["cabin_class_known"] = "busness"
+    LocalCSVStorage(str(path)).save(rows)
+    capsys.readouterr()
+
+    assert run_sync(["sync", "--passport"]) == 0
+
+    err = capsys.readouterr().err
+    assert err.count("line 2: cabin_class_known is 'busness'") == 1
+    assert read_csv(path)[0]["cabin_class_known"] == "busness"
+
+    assert main(["passport"]) == 0
+    assert "'busness'" in capsys.readouterr().err
+
+
+def test_a_column_wrong_on_every_row_does_not_fill_the_screen(env, capsys):
+    row = dict.fromkeys(CSV_FIELDS, "") | {"source": "tripit_ical", "flight_date": "05/08/2026"}
+    path = env / "flight_emissions.csv"
+    LocalCSVStorage(str(path)).save([{**row, "source_id": str(n)} for n in range(12)])
+
+    assert main(["passport"]) == 0
+
+    err = capsys.readouterr().err
+    assert "12 value(s)" in err
+    assert err.count("flight_date is") == 10
+    assert "and 2 more" in err

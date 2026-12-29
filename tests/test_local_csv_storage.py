@@ -392,3 +392,46 @@ def test_unicode_survives_a_save_outside_a_utf8_locale(tmp_path, ascii_locale):
 
     assert summary.encode("utf-8") in path.read_bytes()
     assert storage.load()[0]["raw_summary"] == summary
+
+
+def test_loading_names_the_line_of_an_odd_value_and_keeps_it(tmp_path):
+    """A row can span lines, so a count of rows would point at the wrong one."""
+    path = tmp_path / "out.csv"
+    path.write_text(
+        "source,source_id,cabin_class_known,raw_summary,notes\n"
+        'tripit_ical,a,economy,"two\nlines",mine\n'
+        "\n"
+        'tripit_ical,b,busness,"two\nlines",\n'
+        "tripit_ical,c\n"  # too few cells
+        "tripit_ical,d,,,,,too,many\n"
+    )
+    storage = LocalCSVStorage(str(path))
+
+    rows = storage.load()
+
+    assert [row["source_id"] for row in rows] == ["a", "b", "c", "d"]
+    assert rows[1]["cabin_class_known"] == "busness"
+    (warning,) = storage.warnings
+    assert warning.startswith("line 5: cabin_class_known is 'busness', should be 'first'")
+
+    storage.load()
+    assert len(storage.warnings) == 1  # of the last load, not added up
+
+
+def test_line_breaks_in_surplus_cells_do_not_move_the_line(tmp_path):
+    path = tmp_path / "out.csv"
+    path.write_text('source,cabin_class_known\ntripit_ical,busness,"two\nlines",more\n')
+    storage = LocalCSVStorage(str(path))
+
+    storage.load()
+
+    assert [warning.split(":")[0] for warning in storage.warnings] == ["line 2"]
+
+
+def test_a_pre_0_1_0_file_loads_without_a_warning(tmp_path):
+    path = tmp_path / "flight_emissions.csv"
+    write_legacy_csv(path)
+    storage = LocalCSVStorage(str(path))
+
+    assert len(storage.load()) == 1
+    assert storage.warnings == []

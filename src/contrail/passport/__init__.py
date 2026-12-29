@@ -17,6 +17,7 @@ from contrail.airlines import airline_name
 from contrail.airports import details_for
 from contrail.config import DEFAULT_PASSPORT_OUTPUT as DEFAULT_OUTPUT_PATH
 from contrail.config import PASSPORT_FORMATS
+from contrail.schema import EmissionsDataSource, EmissionsSource
 from contrail.storage.local_csv import is_cancelled
 
 EARTH_RADIUS_KM = 6371.0088
@@ -188,12 +189,13 @@ def _flight(row: dict, now: datetime) -> dict | None:
         "cabinKnown": bool(cabin),
         "aircraft": (row.get("aircraft_type") or "").strip() or "Unknown",
         "reason": (row.get("flight_reason") or "").strip().title() or "Unknown",
-        "emissionsSource": (row.get("emissions_source") or "").strip() or "no_data",
+        "emissionsSource": (row.get("emissions_source") or "").strip() or EmissionsSource.NO_DATA,
         "kg": round(emissions, 3) if emissions is not None else None,
         "distanceKm": distance,
         "durationHours": scheduled_hours(row),
         "departed": departed is True,
     }
+    data_source = (row.get("emissions_data_source") or "").strip().upper()
     return _optional(
         flight,
         departure=_scheduled(row.get("departure_time")),
@@ -201,7 +203,7 @@ def _flight(row: dict, now: datetime) -> dict | None:
         cabinKg=_cabin_kg(row),
         contrailsImpact=(row.get("contrails_impact") or "").strip().lower() or None,
         modelVersion=(row.get("model_version") or "").strip() or None,
-        easaLabel=(row.get("emissions_data_source") or "").strip().upper() == "EASA" or None,
+        easaLabel=data_source == EmissionsDataSource.EASA or None,
     )
 
 
