@@ -118,6 +118,8 @@ def _timestamp(value):
 
 
 def _instant(value):
+    # A stray space around it is refused too: sync would strip one from a
+    # departure, but Passport would show the flight without its time.
     parsed = _timestamp(value)
     if isinstance(parsed, datetime) and parsed.tzinfo is None:
         raise ValueError("should end with an offset from UTC, like +01:00")

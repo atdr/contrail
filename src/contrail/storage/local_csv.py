@@ -108,8 +108,11 @@ def actual_kg(row: dict) -> str:
 
 def _first_line(last_line: int, row: dict) -> int:
     """The line a row starts on. The reader knows only the one it ended on, and
-    ``raw_summary`` can hold line breaks."""
-    cells = [value for value in row.values() if isinstance(value, str)]
+    ``raw_summary`` can hold line breaks. So can cells past the end of the
+    header, which it keeps in a list, while a missing cell is None."""
+    cells = []
+    for value in row.values():
+        cells += value if isinstance(value, list) else [value or ""]
     return last_line - sum(len(re.findall(r"\r\n|\r|\n", cell)) for cell in cells)
 
 

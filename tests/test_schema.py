@@ -183,6 +183,7 @@ def test_a_value_contrail_can_use_is_recognized(column, value):
         ("flight_date", "05/08/2026", "2026-08-05"),
         ("flight_date", "20260805", "2026-08-05"),
         ("departure_time", "2026-08-05T09:30:00", "offset"),
+        ("departure_time", "2026-08-05T09:30:00+01:00 ", "2026-08-05T09:30:00"),  # lost in Passport
         ("arrival_time", "half nine", "2026-08-05T09:30:00"),
         ("emissions_kg_actual", "1,204.5", "decimal"),
         ("emissions_kg_first", "-3", "greater than or equal to 0"),

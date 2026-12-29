@@ -418,6 +418,16 @@ def test_loading_names_the_line_of_an_odd_value_and_keeps_it(tmp_path):
     assert len(storage.warnings) == 1  # of the last load, not added up
 
 
+def test_line_breaks_in_surplus_cells_do_not_move_the_line(tmp_path):
+    path = tmp_path / "out.csv"
+    path.write_text('source,cabin_class_known\ntripit_ical,busness,"two\nlines",more\n')
+    storage = LocalCSVStorage(str(path))
+
+    storage.load()
+
+    assert [warning.split(":")[0] for warning in storage.warnings] == ["line 2"]
+
+
 def test_a_pre_0_1_0_file_loads_without_a_warning(tmp_path):
     path = tmp_path / "flight_emissions.csv"
     write_legacy_csv(path)
