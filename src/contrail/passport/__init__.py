@@ -14,7 +14,7 @@ from pathlib import Path
 
 from contrail import __version__, resync
 from contrail.airlines import airline_name
-from contrail.airports import details_for
+from contrail.airports import details_for, names_for
 from contrail.config import DEFAULT_PASSPORT_OUTPUT as DEFAULT_OUTPUT_PATH
 from contrail.config import PASSPORT_FORMATS
 from contrail.schema import EmissionsDataSource, EmissionsSource
@@ -54,22 +54,53 @@ def _instant(value) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+# The letters that are not a plain letter plus an accent, and the apostrophes,
+# folded as the panel's search folds them in panel.js.
+_PLAIN = str.maketrans(
+    {"ø": "o", "đ": "d", "ð": "d", "ł": "l", "ı": "i", "þ": "th", "æ": "ae", "œ": "oe"}
+    | dict.fromkeys("'’‘`", "")
+)
+# Italy's province code, which OurAirports puts after some cities: "(TO)".
+_PROVINCE = re.compile(r"\s*\([A-Z]{2}\)$")
+# A region after a city: "Manchester, Greater Manchester". A comma inside
+# brackets starts no region.
+_REGION = re.compile(r",(?![^(]*\)).*$")
+
+
 def _words(text: str) -> str:
-    """Lower case words alone, without accents or punctuation, each between
-    spaces, so one text can be looked for in another whole word by whole word."""
+    """Lower case words alone, without accents or punctuation."""
     decomposed = unicodedata.normalize("NFD", text.casefold())
     plain = "".join(letter for letter in decomposed if not unicodedata.combining(letter))
-    return " ".join(["", *re.findall(r"[^\W_]+", plain), ""])
+    return " ".join(["", *re.findall(r"[^\W_]+", plain.translate(_PLAIN)), ""])
 
 
-def _airport_name(entry: dict) -> str | None:
-    """An airport's name, then its city where the name does not say it:
-    "London Heathrow Airport", but "Narita International Airport, Tokyo"."""
-    name = (entry.get("name") or "").strip()
-    city = (entry.get("city") or "").strip()
-    if name and city and _words(city) not in _words(name):
-        return f"{name}, {city}"
-    return name or city or None
+def _says(text: str, city: str) -> bool:
+    """Whether a text holds every word of a city, leaving out any region after
+    it, so "Oslo Airport, Gardermoen" says "Oslo (Gardermoen)"."""
+    return set(_words(_REGION.sub("", city)).split()) <= set(_words(text).split())
+
+
+def _airport_name(iata: str, entry: dict) -> str | None:
+    """An airport's name, then each spelling of its city that the text so far
+    does not say: "London Heathrow Airport", but "Seville Airport, Sevilla".
+
+    The name and first city are OurAirports', in English as a rule, and the
+    second city is airportsdata's, in the local language. A search matches this
+    text, so every spelling it finds is one the page shows. An airport that
+    OurAirports lacks keeps its airportsdata name and city.
+    """
+    local_city = (entry.get("city") or "").strip()
+    names = names_for(iata)
+    if names:
+        shown = names["name"]
+        cities = (_PROVINCE.sub("", names["city"]), local_city)
+    else:
+        shown = (entry.get("name") or "").strip()
+        cities = (local_city,)
+    for city in cities:
+        if city and not _says(shown, city):
+            shown = f"{shown}, {city}" if shown else city
+    return shown or None
 
 
 def _airport(iata: str) -> dict | None:
@@ -84,7 +115,7 @@ def _airport(iata: str) -> dict | None:
         "lat": round(lat, 5),
         "lon": round(lon, 5),
         "country": entry.get("country") or None,
-        "name": _airport_name(entry),
+        "name": _airport_name(iata, entry),
     }
 
 

@@ -31,8 +31,8 @@ VIEWPORTS = {
 # Two airports as the page names them. New York is added because the airport's
 # own name leaves it out.
 LHR = "LHR · London Heathrow Airport"
-CDG = "CDG · Charles de Gaulle International Airport, Paris"
-JFK = "JFK · John F Kennedy International Airport, New York"
+CDG = "CDG · Charles de Gaulle International Airport, Paris (Roissy-en-France, Val-d'Oise)"
+JFK = "JFK · John F. Kennedy International Airport, New York"
 
 
 def text(page: Page, selector: str) -> str:
@@ -2200,6 +2200,27 @@ def test_search_operators_narrow_a_word_to_one_thing(open_passport):
         assert sorted(shown) == sorted(routes), query
 
 
+def test_an_airport_is_found_by_its_english_and_local_spellings(open_passport):
+    """atdr/contrail#217: airportsdata says "Sevilla" and "Roma" alone."""
+    page = open_passport(
+        [
+            row(flight_date="2026-05-01", origin=origin, destination=destination)
+            for origin, destination in (("LHR", "SVQ"), ("LHR", "FCO"), ("LHR", "CIA"))
+        ]
+    )
+    page.locator("#flight-count").click()
+    svq, fco, cia = "LHR → SVQ", "LHR → FCO", "LHR → CIA"
+    for query, routes in (
+        ("airport:seville", [svq]),
+        ("airport:sevilla", [svq]),
+        ("airport:rome", [fco, cia]),
+        ("airport:roma", [cia]),
+    ):
+        page.locator("#flight-panel-search").fill(query)
+        shown = page.locator("#flight-panel-rows .cell-route").all_text_contents()
+        assert sorted(shown) == sorted(routes), query
+
+
 def test_an_operator_that_finds_nothing_says_it_needs_a_whole_word(open_passport):
     page = open_passport()
     page.locator("#flight-count").click()
@@ -2229,6 +2250,10 @@ def test_the_search_shows_an_example_of_each_kind_of_operator(open_passport, pag
 
 def name_airport(monkeypatch, code: str, name: str) -> None:
     """Give one bundled airport another name, and a city that name lacks."""
+    real_names = passport.names_for
+    monkeypatch.setattr(
+        passport, "names_for", lambda iata: None if iata == code else real_names(iata)
+    )
     real = passport.details_for
     renamed = {**real(code), "name": name, "city": "Nowhere"}
     monkeypatch.setattr(
@@ -2253,11 +2278,11 @@ def test_an_airport_name_that_holds_html_is_shown_as_text(open_passport, page, m
 
 
 def test_a_long_airport_name_fits_a_320px_phone(open_passport, page, monkeypatch):
-    """The longest bundled names are about 90 characters, and some hold one
+    """The longest bundled names are about 115 characters, and some hold one
     long hyphenated word. Each place that shows one wraps it instead."""
     page.set_viewport_size(VIEWPORTS["narrow"])
-    name = f"{'Abdulaziz' * 5} International Airport (under construction, opening late 2026)"
-    assert len(name) >= 90
+    name = f"{'Abdulaziz' * 6} International Airport (under construction, opening late 2026)"
+    assert len(name) >= 115
     name_airport(monkeypatch, "JFK", name)
     page = open_passport(one_flight())
     fits = "el => el.scrollWidth <= el.clientWidth"

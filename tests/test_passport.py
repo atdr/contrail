@@ -236,6 +236,8 @@ def test_a_flight_carries_what_its_detail_view_shows():
         ("Sao Paulo Airport", "São Paulo", "Sao Paulo Airport"),
         # Only part of a longer word, so not said.
         ("Baliceston Airport", "Balice", "Baliceston Airport, Balice"),
+        ("St. John's Airport", "St Johns", "St. John's Airport"),
+        ("Tromso Airport", "Tromsø", "Tromso Airport"),
         ("", "Tokyo", "Tokyo"),
         ("", "", None),
     ],
@@ -243,9 +245,52 @@ def test_a_flight_carries_what_its_detail_view_shows():
 def test_an_airport_s_city_is_added_only_where_its_name_leaves_it_out(
     monkeypatch, name, city, shown
 ):
+    """Without an OurAirports row, the airportsdata name and city are shown."""
     entry = {"lat": 1, "lon": 2, "country": "GB", "name": name, "city": city}
     monkeypatch.setattr(passport, "details_for", lambda _iata: entry)
+    monkeypatch.setattr(passport, "names_for", lambda _iata: None)
     assert build_data([row()], NOW)["airports"]["JFK"]["name"] == shown
+
+
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [
+        ("SVQ", "Seville Airport, Sevilla"),
+        ("NAP", "Naples International Airport, Napoli"),
+        ("NRT", "Narita International Airport, Tokyo"),
+        ("CIA", "Ciampino–G. B. Pastine International Airport, Rome, Roma"),
+        # OurAirports' city is "Caselle Torinese (TO)", a province code.
+        ("TRN", "Turin Airport, Caselle Torinese, Torino"),
+        # No air base number, and "Bordeaux/Merignac" is already said.
+        ("BOD", "Bordeaux–Mérignac Airport"),
+        # A bracket that is no province code stays.
+        ("CGN", "Cologne Bonn Airport, Köln (Cologne)"),
+        ("LHR", "London Heathrow Airport"),
+        # "Manchester, Greater Manchester" and "Sandefjord(Torp)" add nothing.
+        ("MAN", "Manchester Airport"),
+        ("TRF", "Sandefjord Airport, Torp"),
+        # The comma inside these brackets starts no region.
+        ("CDG", "Charles de Gaulle International Airport, Paris (Roissy-en-France, Val-d'Oise)"),
+    ],
+)
+def test_an_airport_is_named_in_english_with_the_local_spelling(code, shown):
+    assert build_data([row(origin=code)], NOW)["airports"][code]["name"] == shown
+
+
+@pytest.mark.parametrize(
+    ("names", "shown"),
+    [
+        (None, "Sevilla Airport"),
+        ({"name": "Seville Airport", "city": ""}, "Seville Airport, Sevilla"),
+        # One city in two spellings is said once where only accents differ.
+        ({"name": "Field", "city": "Sevílla"}, "Field, Sevílla"),
+    ],
+)
+def test_an_ourairports_row_is_used_for_the_name_alone(monkeypatch, names, shown):
+    monkeypatch.setattr(passport, "names_for", lambda _iata: names)
+    airport = build_data([row(origin="SVQ")], NOW)["airports"]["SVQ"]
+    assert airport["name"] == shown
+    assert airport["country"] == "ES"
 
 
 def test_facts_a_flight_lacks_are_left_out_of_the_payload():
