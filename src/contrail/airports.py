@@ -1,4 +1,5 @@
-"""Airport timezone lookup, used to derive a flight's local departure date.
+"""Airport data: the time zone behind a flight's local departure date, and the
+names Passport shows.
 
 The TIM API is explicit that ``departureDate`` is "the date of the flight in the
 time zone of the origin airport". Calendar feeds routinely give departure times
@@ -11,17 +12,25 @@ emissions lookup misses, silently downgrading the row to a route average.
 
 Note that TIM wants a date, not a timestamp. The zone is only ever scaffolding
 for picking the right calendar day.
+
+``airportsdata`` answers for zones, coordinates and countries. Names come first
+from ``data/airport_names.csv``, copied from OurAirports by
+``scripts/refresh_airport_names.py`` and never edited by hand, because
+``airportsdata`` keeps cities in the local language on purpose.
 """
 
 from __future__ import annotations
 
+import csv
 from datetime import date, datetime
+from importlib.resources import files
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import airportsdata
 
 _AIRPORTS: dict | None = None
 _ZONES: dict[str, ZoneInfo | None] = {}
+_NAMES: dict[str, dict[str, str]] | None = None
 
 
 def _airports() -> dict:
@@ -37,6 +46,21 @@ def details_for(iata: str | None) -> dict | None:
     if not iata:
         return None
     return _airports().get(iata.strip().upper())
+
+
+def names_for(iata: str | None) -> dict[str, str] | None:
+    """OurAirports' ``name`` and ``city`` for an IATA airport code, or None.
+
+    The bundled table is read once, on first use. Either value may be empty.
+    """
+    global _NAMES
+    if _NAMES is None:
+        data = files("contrail.data").joinpath("airport_names.csv")
+        with data.open(newline="", encoding="utf-8") as f:
+            _NAMES = {row["iata"]: row for row in csv.DictReader(f)}
+    if not iata:
+        return None
+    return _NAMES.get(iata.strip().upper())
 
 
 def timezone_for(iata: str | None) -> ZoneInfo | None:

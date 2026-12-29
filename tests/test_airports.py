@@ -99,3 +99,14 @@ def test_non_utc_offsets_are_honoured():
 
 def test_none_dtstart():
     assert departure_date(None, "LHR") is None
+
+
+def test_the_bundled_names_are_looked_up_by_code():
+    assert airports.names_for(" svq ") == {
+        "iata": "SVQ",
+        "name": "Seville Airport",
+        "city": "Seville",
+    }
+    assert airports.names_for("QQQ") is None
+    assert airports.names_for("") is None
+    assert airports.names_for(None) is None

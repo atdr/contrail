@@ -197,11 +197,15 @@ is given by its code or by whole words of its name, so `airline:ba` finds Britis
 Baltic, while a plain "ba" finds every flight with those letters anywhere, Barcelona's included.
 
 Charts show airports by code; tooltips, the airports "See
-all" list and the panel add the name, and the city where the name leaves it out,
-from the bundled airport data. An airport that data does not have is shown by
-code alone. The chosen period, measures, breakdowns and open panel are
-kept in the page's address, so a reload or a bookmarked link opens the same
-view.
+all" list and the panel add the name, then the city where the name leaves it out. Names and cities
+are copied from [OurAirports](https://ourairports.com/data/), in English as a rule, and the local
+spelling of the city follows where it differs: "Seville Airport, Sevilla". A search finds either. An
+airport that OurAirports lacks, or places more than 30 km away under the same code, is named from
+[airportsdata](https://pypi.org/project/airportsdata/), which also gives every airport's
+coordinates, country and time zone. An airport airportsdata does not have is shown by code alone.
+
+The chosen period, measures, breakdowns and open panel are kept in the page's address, so a reload
+or a bookmarked link opens the same view.
 
 Printing Passport, or saving it as a PDF from the browser's print dialog, gives about four pages of
 A4 or US Letter for a full log, in light colours whatever the page is showing. The buttons are left
@@ -692,6 +696,11 @@ look up that the new one drops or gives to another airline: check those, then co
 Don't hand-edit the CSV: fix it upstream in Wikidata and re-run, or the next refresh silently reverts
 you.
 
+`./venv/bin/python scripts/refresh_airport_names.py` regenerates the bundled airport names from
+OurAirports, in the same way: by hand, with network. It copies names and cities as they are and only
+chooses rows, so fix a wrong one at [OurAirports](https://ourairports.com/) and re-run. Check the
+diff before committing it.
+
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); releases and the
 changelog are handled by release-please.
 
@@ -724,6 +733,9 @@ changelog are handled by release-please.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The bundled data keeps its own terms: airline codes come from [Wikidata](https://www.wikidata.org)
+(CC0), and airport names from [OurAirports](https://ourairports.com/data/) (public domain).
 
 <!-- This file is wrapped at 100, not the 80 the rest of the repo uses. -->
 
