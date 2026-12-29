@@ -16,6 +16,7 @@ python3.13 -m venv venv && ./venv/bin/pip install -e ".[dev]"
 TRIPIT_ICAL_URL=tests/fixtures/sample_feed.ics \
   FLIGHTY_CSV_PATH=tests/fixtures/sample_flighty.csv ./venv/bin/contrail sync --dry-run
 ./venv/bin/python scripts/refresh_airline_codes.py   # needs network; run by hand
+./venv/bin/python scripts/refresh_airport_names.py   # needs network; run by hand
 ./venv/bin/python scripts/compare_passports.py main HEAD --csv-path LOG.csv   # review a Passport change; see CONTRIBUTING.md
 ```
 
@@ -247,6 +248,11 @@ Two keys, and the difference matters:
   it upstream in Wikidata and re-run the script, or the next refresh reverts you.
   It must be written with LF: `.gitattributes` normalizes, and the csv module
   defaults to CRLF.
+- **`src/contrail/data/airport_names.csv` is generated, never hand-edited**, on
+  the same terms: fix a name upstream at OurAirports and re-run
+  `scripts/refresh_airport_names.py`. There is no corrections list and no case
+  for a particular airport. It gives Passport names only; time zones,
+  coordinates and countries stay with `airportsdata`.
 - **`tests/fixtures/sample_flighty.csv` is synthetic.** This repo is public and
   a real export is someone's entire travel history.
 
