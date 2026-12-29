@@ -23,6 +23,7 @@ from contrail.config import (
     Config,
     ConfigError,
     load_config,
+    warn,
 )
 from contrail.emissions import get_provider
 from contrail.importers import IMPORTERS, get_importer
@@ -31,8 +32,10 @@ from contrail.models import FlightRecord, UnparsedEvent
 from contrail.passport import DEFAULT_OUTPUT_PATH
 from contrail.passport import render_if_changed as render_passport
 from contrail.request_errors import describe
+from contrail.rows import flight_row, unparsed_row
+from contrail.schema import CABIN_KG_FIELDS, EmissionsSource, Status
 from contrail.storage import get_raw_log, get_storage, kg_value, normalize_rows, total_kg
-from contrail.storage.local_csv import STATUS_CANCELLED, actual_kg, row_key
+from contrail.storage.local_csv import actual_kg, row_key
 from contrail.storage.raw_log import default_path as default_raw_path
 
 
@@ -46,15 +49,6 @@ def _now():
     return datetime.now(UTC)
 
 
-def _grams_to_kg(grams) -> str:
-    """Grams to kilograms, as a string.
-
-    Every value in a row dict is a string, so a freshly built row and one loaded
-    back from the CSV compare and aggregate identically.
-    """
-    return "" if grams is None else str(round(grams / 1000, 3))
-
-
 # How many upcoming rows a source that vouched but returned nothing may cancel
 # in one run without ``--force``. An empty but valid calendar is how cancelling
 # the last trip in a feed looks, and also, possibly, how a revoked TripIt URL
@@ -64,6 +58,10 @@ def _grams_to_kg(grams) -> str:
 # an open row keeps its figures and is restored when the flight reappears, so
 # the cap bounds a quiet mistake rather than a permanent one.
 EMPTY_SOURCE_CANCEL_LIMIT = 2
+
+
+# A wrong column can be wrong on every row, and the first few show what is wrong.
+MAX_UNRECOGNIZED_SHOWN = 10
 
 
 def _states_flew(flight: FlightRecord) -> bool:
@@ -635,7 +633,7 @@ def reconcile(existing_rows, flights, unparsed, now, vouched=frozenset()) -> Rec
         if (
             (identity := resync.identity(row))
             and not resync.is_cancelled(row)
-            and row.get("emissions_source") != "unparsed"
+            and row.get("emissions_source") != EmissionsSource.UNPARSED
             and row_key(row) not in calls_off
         ):
             by_identity.setdefault(identity, []).append(row)
@@ -1022,44 +1020,6 @@ def _user_entered(source: str) -> bool:
     return getattr(IMPORTERS.get(source), "user_entered", False)
 
 
-def _flight_row(flight: FlightRecord, result, now_iso: str) -> dict:
-    row = {
-        "sync_timestamp": now_iso,
-        "source": flight.source,
-        "source_id": flight.source_id,
-        "also_seen_as": " ".join(sorted(set(flight.also_seen))),
-        "flight_date": flight.flight_date.isoformat(),
-        "carrier_code": flight.carrier_code,
-        "flight_number": flight.flight_number,
-        "operating_carrier_code": flight.operating_carrier_code or "",
-        "operating_flight_number": flight.operating_flight_number or "",
-        "carrier_icao_code": flight.carrier_icao_code or "",
-        "origin": flight.origin,
-        "destination": flight.destination,
-        "departure_time": flight.departure_time.isoformat() if flight.departure_time else "",
-        "arrival_time": flight.arrival_time.isoformat() if flight.arrival_time else "",
-        "status": STATUS_CANCELLED if flight.cancelled else "",
-        "cabin_class_known": flight.cabin_class or "",
-        "aircraft_type": flight.aircraft_type or "",
-        "flight_reason": flight.flight_reason or "",
-        "emissions_source": result.method if result else "no_data",
-        "model_version": (result.model_version if result else "") or "",
-        "emissions_data_source": (result.data_source if result else "") or "",
-        "contrails_impact": (result.contrails_impact if result else "") or "",
-        "distance_km": str(result.distance_km) if result and result.distance_km else "",
-        "aircraft_match": (result.aircraft_match if result else "") or "",
-        "emissions_kg_first": _grams_to_kg(result.grams_first if result else None),
-        "emissions_kg_business": _grams_to_kg(result.grams_business if result else None),
-        "emissions_kg_premium_economy": _grams_to_kg(
-            result.grams_premium_economy if result else None
-        ),
-        "emissions_kg_economy": _grams_to_kg(result.grams_economy if result else None),
-        "raw_summary": flight.raw.get("summary", ""),
-    }
-    row["emissions_kg_actual"] = actual_kg(row)
-    return row
-
-
 def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: bool) -> dict:
     """Fold a fresh reading of an upcoming flight into the row already stored.
 
@@ -1077,11 +1037,11 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     disagreement on every sync forever, and each of those runs would count as a
     changed flight, which is exactly what lets a worse figure replace a better.
     """
-    fresh = _flight_row(flight, result, now_iso)
+    fresh = flight_row(flight, result, now_iso)
     merged = {**row, **resync.corrections(fresh)}
     # Cancellation is the source's to state, and its absence from a feed is the
     # only other way a row gets marked. Present and not called off means open.
-    merged["status"] = STATUS_CANCELLED if flight.cancelled else ""
+    merged["status"] = Status.CANCELLED if flight.cancelled else ""
     # Its own key as well as the folded ones: when the stored row is owned by a
     # record that got folded in, the winner's key is the only new information,
     # and `linked` drops whichever of them is the row's own.
@@ -1096,7 +1056,7 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     icao = (row.get("carrier_icao_code") or "").strip()
     if resync.row_carrier(row) != resync.row_carrier(merged):
         icao = fresh["carrier_icao_code"]
-    elif not icao or row.get("emissions_source") != "unparsed":
+    elif not icao or row.get("emissions_source") != EmissionsSource.UNPARSED:
         # An unparsed row may have departed, and then only a blank is filled.
         icao = fresh["carrier_icao_code"] or icao
     # A log without the column does not gain it just to hold a blank.
@@ -1112,24 +1072,8 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     # TIM returns nothing for a flight it cannot price, and the README tells
     # people to fill exactly those rows in by hand — blanking that is pure loss,
     # not a correction, even when the flight itself changed.
-    priced = any(
-        fresh[field]
-        for field in (
-            "emissions_kg_first",
-            "emissions_kg_business",
-            "emissions_kg_premium_economy",
-            "emissions_kg_economy",
-        )
-    )
-    has_figures = any(
-        row.get(field)
-        for field in (
-            "emissions_kg_first",
-            "emissions_kg_business",
-            "emissions_kg_premium_economy",
-            "emissions_kg_economy",
-        )
-    )
+    priced = any(fresh[field] for field in CABIN_KG_FIELDS)
+    has_figures = any(row.get(field) for field in CABIN_KG_FIELDS)
     if (priced or not has_figures) and (
         changed or resync.is_better(method, row.get("emissions_source", ""))
     ):
@@ -1140,10 +1084,7 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
             "contrails_impact",
             "distance_km",
             "aircraft_match",
-            "emissions_kg_first",
-            "emissions_kg_business",
-            "emissions_kg_premium_economy",
-            "emissions_kg_economy",
+            *CABIN_KG_FIELDS,
         ):
             merged[field] = fresh[field]
     merged["emissions_kg_actual"] = actual_kg(merged)
@@ -1153,43 +1094,6 @@ def _merge_row(row: dict, flight: FlightRecord, result, now_iso: str, changed: b
     if merged != {**row, "emissions_kg_actual": merged["emissions_kg_actual"]}:
         merged["sync_timestamp"] = now_iso
     return merged
-
-
-def _unparsed_row(event: UnparsedEvent, now_iso: str) -> dict:
-    partial = event.partial
-    flight_date = partial.get("flight_date")
-    return {
-        "sync_timestamp": now_iso,
-        "source": event.source,
-        "source_id": event.source_id,
-        "also_seen_as": " ".join(sorted(set(event.also_seen))),
-        "flight_date": flight_date.isoformat() if flight_date else "",
-        "carrier_code": partial.get("carrier_code") or "",
-        "flight_number": partial.get("flight_number") or "",
-        "operating_carrier_code": "",
-        "operating_flight_number": "",
-        "carrier_icao_code": partial.get("carrier_icao_code") or "",
-        "origin": partial.get("origin") or "",
-        "destination": partial.get("destination") or "",
-        "departure_time": "",
-        "arrival_time": "",
-        "status": "",
-        "cabin_class_known": "",
-        "aircraft_type": "",
-        "flight_reason": "",
-        "emissions_source": "unparsed",
-        "model_version": "",
-        "emissions_data_source": "",
-        "contrails_impact": "",
-        "distance_km": "",
-        "aircraft_match": "",
-        "emissions_kg_first": "",
-        "emissions_kg_business": "",
-        "emissions_kg_premium_economy": "",
-        "emissions_kg_economy": "",
-        "emissions_kg_actual": "",
-        "raw_summary": event.raw_text,
-    }
 
 
 def _label(flight: FlightRecord) -> str:
@@ -1420,6 +1324,19 @@ EXIT_PASSPORT_FAILED = 3
 EXIT_CHECK_NOT_YOUR_SETUP = 4
 
 
+def _warn_unrecognized(storage) -> None:
+    """Say which stored values contrail does not recognize. Only ever a warning:
+    one odd cell must not stop every sync, and it may be a newer version's."""
+    found = getattr(storage, "warnings", [])
+    if not found:
+        return
+    warn(f"The flight log holds {len(found)} value(s) contrail does not recognize:")
+    for line in found[:MAX_UNRECOGNIZED_SHOWN]:
+        warn(f"  {line}")
+    if len(found) > MAX_UNRECOGNIZED_SHOWN:
+        warn(f"  and {len(found) - MAX_UNRECOGNIZED_SHOWN} more")
+
+
 def cmd_sync(args) -> int:
     config = load_config(config_path=args.config, csv_path=args.csv_path)
     status = _sync(args, config)
@@ -1428,7 +1345,7 @@ def cmd_sync(args) -> int:
     if status != 0 or not args.passport:
         return status
     try:
-        _write_passport(config, skip_empty=True)
+        _write_passport(config, after_sync=True)
     except (ConfigError, ValueError, OSError) as exc:
         print(f"Passport not built: {exc}", file=sys.stderr)
         return EXIT_PASSPORT_FAILED
@@ -1447,6 +1364,7 @@ def cmd_sync(args) -> int:
 def _sync(args, config: Config) -> int:
     storage = get_storage(config.storage_type)(config.csv_path)
     existing_rows = storage.load()
+    _warn_unrecognized(storage)
     # Snapshot before anything mutates a row, so the file is only rewritten when
     # its content genuinely changed. Re-pricing every upcoming flight on every
     # run would otherwise bump sync_timestamp daily and commit in contrail-gh
@@ -1513,7 +1431,9 @@ def _sync(args, config: Config) -> int:
         provider_cls = get_provider(config.provider_name)
         provider = provider_cls(config.require_api_key())
         results = provider.compute(plan.repriceable, now=now)
-        fallback = sum(1 for r in results.values() if r.method == "typical_route_average")
+        fallback = sum(
+            1 for r in results.values() if r.method == EmissionsSource.TYPICAL_ROUTE_AVERAGE
+        )
         if fallback:
             print(f"{fallback} flight(s) had no exact figure; used the route-average fallback.")
 
@@ -1537,9 +1457,9 @@ def _sync(args, config: Config) -> int:
     replacements: dict[str, dict] = {}
 
     for flight in plan.new_flights:
-        replacements[flight.key] = _flight_row(flight, results.get(flight.key), now_iso)
+        replacements[flight.key] = flight_row(flight, results.get(flight.key), now_iso)
     for event in plan.new_unparsed:
-        replacements[event.key] = _unparsed_row(event, now_iso)
+        replacements[event.key] = unparsed_row(event, now_iso)
     for row, flight, fields in plan.updates:
         merged = _merge_row(row, flight, results.get(flight.key), now_iso, bool(fields))
         if merged.get("cabin_class_known") and fields:
@@ -1653,17 +1573,20 @@ def cmd_passport(args) -> int:
     return 0
 
 
-def _write_passport(config: Config, skip_empty: bool = False) -> Path | None:
+def _write_passport(config: Config, after_sync: bool = False) -> Path | None:
     """Build Passport from the stored log, leaving the file alone when only its
-    timestamp would change. `skip_empty` is for `sync --passport`: every new
+    timestamp would change. `after_sync` is for `sync --passport`: every new
     setup starts with a header-only log, which is not a failure there."""
     csv_path = Path(config.csv_path)
     if not csv_path.exists():
         raise ValueError(f"Flight log not found: {csv_path}")
 
-    rows = get_storage(config.storage_type)(str(csv_path)).load()
+    storage = get_storage(config.storage_type)(str(csv_path))
+    rows = storage.load()
+    if not after_sync:  # which has just said the same
+        _warn_unrecognized(storage)
     if not rows:
-        if skip_empty:
+        if after_sync:
             print("No flights in the log yet, so no Passport this run.")
             return None
         raise ValueError(f"Flight log is empty: {csv_path}")

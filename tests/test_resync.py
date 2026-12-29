@@ -12,8 +12,9 @@ import pytest
 from contrail.cli import _collapse, _dedup, _merge_row, reconcile
 from contrail.models import EmissionsResult, FlightRecord, UnparsedEvent
 from contrail.resync import backfill, can_cancel, differences, identity, is_better, is_open
+from contrail.schema import Status
 from contrail.storage import normalize_rows, total_kg
-from contrail.storage.local_csv import CSV_FIELDS, STATUS_CANCELLED, actual_kg
+from contrail.storage.local_csv import CSV_FIELDS, actual_kg
 
 NOW = datetime(2026, 8, 14, 12, 0, tzinfo=UTC)
 PAST = "2026-05-01"
@@ -163,7 +164,7 @@ def test_a_departed_flight_missing_from_the_feed_is_left_alone():
 
 
 def test_a_cancelled_flight_that_reappears_is_restored():
-    stored = [row(status=STATUS_CANCELLED)]
+    stored = [row(status=Status.CANCELLED)]
     plan = reconcile(stored, [flight()], [], NOW)
 
     assert len(plan.restorations) == 1
@@ -171,7 +172,7 @@ def test_a_cancelled_flight_that_reappears_is_restored():
 
 
 def test_an_already_cancelled_flight_is_not_cancelled_again():
-    plan = reconcile([row(status=STATUS_CANCELLED)], [], [], NOW)
+    plan = reconcile([row(status=Status.CANCELLED)], [], [], NOW)
     assert plan.cancellations == []
 
 
@@ -263,7 +264,7 @@ def test_a_cancelled_row_keeps_its_figures_but_leaves_the_total():
     never price that flight again."""
     rows = [
         row(source_id="flown", flight_date=PAST, emissions_kg_economy="100.0"),
-        row(source_id="scrapped", status=STATUS_CANCELLED),
+        row(source_id="scrapped", status=Status.CANCELLED),
     ]
     normalize_rows(rows)
 
@@ -274,11 +275,11 @@ def test_a_cancelled_row_keeps_its_figures_but_leaves_the_total():
 
 
 def test_actual_kg_is_blank_for_a_cancelled_row_whatever_the_cabin():
-    assert actual_kg(row(status=STATUS_CANCELLED, cabin_class_known="business")) == ""
+    assert actual_kg(row(status=Status.CANCELLED, cabin_class_known="business")) == ""
 
 
 def test_restoring_a_row_brings_it_back_into_the_total():
-    stored = row(status=STATUS_CANCELLED)
+    stored = row(status=Status.CANCELLED)
     merged = _merge_row(stored, flight(), result("exact"), "NOW", changed=False)
     normalize_rows([merged])
 
@@ -719,7 +720,7 @@ def test_a_duplicate_is_never_sent_for_pricing():
 def test_a_cancelled_row_does_not_claim_its_identity():
     """One source called it off, another says it flew. The flight that happened
     deserves a row rather than being filed against one that counts for nothing."""
-    stored = [row(status=STATUS_CANCELLED)]
+    stored = [row(status=Status.CANCELLED)]
     plan = reconcile(stored, [other()], [], NOW)
 
     assert len(plan.new_flights) == 1
@@ -929,7 +930,7 @@ def test_a_cancellation_folded_in_from_another_source_does_not_cancel_a_departed
 
 
 def test_a_departed_row_already_cancelled_is_not_cancelled_again():
-    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    stored = [departed_flighty(status=Status.CANCELLED)]
     plan = reconcile(stored, [flighty_record("uuid-1", cancelled=True)], [], NOW)
 
     assert plan.stated_cancellations == []
@@ -940,7 +941,7 @@ def test_a_departed_cancelled_row_its_source_reports_as_flown_stays_cancelled():
     """Restoring is deliberately not the mirror image: a record that says
     nothing about cancellation looks identical to one that says it flew, and a
     departed row's status may be a hand edit."""
-    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    stored = [departed_flighty(status=Status.CANCELLED)]
     plan = reconcile(stored, [flighty_record("uuid-1")], [], NOW)
 
     assert plan.restorations == []
@@ -953,7 +954,7 @@ def test_a_departed_cancelled_row_its_source_reports_as_flown_stays_cancelled():
 def test_a_departed_cancelled_row_its_own_source_says_flew_is_flagged():
     """Only flagged: the row is the owner's to fix, and a departed row is never
     written. Flighty states ``Canceled=false`` outright."""
-    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    stored = [departed_flighty(status=Status.CANCELLED)]
     plan = reconcile(stored, [flighty_record("uuid-1")], [], NOW)
 
     assert [r["source_id"] for r in plan.stated_flown] == ["uuid-1"]
@@ -965,7 +966,7 @@ def test_a_departed_cancelled_row_its_own_source_says_flew_is_flagged():
 
 
 def test_a_departed_cancelled_row_its_source_still_calls_off_is_not_flagged():
-    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    stored = [departed_flighty(status=Status.CANCELLED)]
     plan = reconcile(stored, [flighty_record("uuid-1", cancelled=True)], [], NOW)
 
     assert plan.stated_flown == []
@@ -978,7 +979,7 @@ def test_a_departed_row_not_cancelled_is_not_flagged():
 
 
 def test_an_upcoming_cancelled_row_is_restored_not_flagged():
-    stored = [row(source="flighty_csv", source_id="uuid-1", status=STATUS_CANCELLED)]
+    stored = [row(source="flighty_csv", source_id="uuid-1", status=Status.CANCELLED)]
     plan = reconcile(stored, [other("uuid-1", flight_date=date(2026, 12, 1))], [], NOW)
 
     assert plan.stated_flown == []
@@ -988,12 +989,12 @@ def test_an_upcoming_cancelled_row_is_restored_not_flagged():
 def test_a_source_that_states_nothing_never_flags_a_row():
     """TripIt and OpenFlights have no way to say a flight was not cancelled, so a
     record of theirs that is merely present says nothing."""
-    stored = [row(flight_date=PAST, status=STATUS_CANCELLED)]
+    stored = [row(flight_date=PAST, status=Status.CANCELLED)]
     plan = reconcile(stored, [flight(flight_date=date(2026, 5, 1))], [], NOW)
 
     assert plan.stated_flown == []
 
-    stored = [row(source="openflights_csv", flight_date=PAST, status=STATUS_CANCELLED)]
+    stored = [row(source="openflights_csv", flight_date=PAST, status=Status.CANCELLED)]
     record = flight(source="openflights_csv", flight_date=date(2026, 5, 1))
     assert reconcile(stored, [record], [], NOW).stated_flown == []
 
@@ -1001,7 +1002,7 @@ def test_a_source_that_states_nothing_never_flags_a_row():
 def test_another_source_saying_it_flew_does_not_flag_a_row_it_does_not_own():
     """A Flighty record for a flight stored under a TripIt key: the row's own
     source is TripIt, which has said nothing."""
-    stored = [row(flight_date=PAST, status=STATUS_CANCELLED)]
+    stored = [row(flight_date=PAST, status=Status.CANCELLED)]
     plan = reconcile(stored, [other(flight_date=date(2026, 5, 1))], [], NOW)
 
     assert plan.stated_flown == []
@@ -1010,7 +1011,7 @@ def test_another_source_saying_it_flew_does_not_flag_a_row_it_does_not_own():
 def test_a_flight_flagged_by_an_earlier_key_of_its_own_source_counts():
     """An edited Flighty row carries the ID it replaced, which is what the stored
     row is filed under, so the edit speaks for it (atdr/contrail#132)."""
-    stored = [departed_flighty("old-id", status=STATUS_CANCELLED)]
+    stored = [departed_flighty("old-id", status=Status.CANCELLED)]
     edited = flighty_record("new-id", also_seen=["flighty_csv:old-id"])
     plan = reconcile(stored, [edited], [], NOW)
 
@@ -1020,7 +1021,7 @@ def test_a_flight_flagged_by_an_earlier_key_of_its_own_source_counts():
 def test_a_cancellation_beats_a_reading_that_says_it_flew_under_the_same_key():
     """The same ID can appear in two records of one export; a cancellation
     stated anywhere for the key wins, and nothing is flagged."""
-    stored = [departed_flighty("old-id", status=STATUS_CANCELLED)]
+    stored = [departed_flighty("old-id", status=Status.CANCELLED)]
     feed = [
         flighty_record("new-id", also_seen=["flighty_csv:old-id"]),
         flighty_record(
@@ -1431,7 +1432,7 @@ def test_a_flighty_row_is_flagged_though_its_record_collapses_into_a_tripit_one(
             origin="LHR",
             destination="EDI",
         ),
-        departed_flighty(status=STATUS_CANCELLED),
+        departed_flighty(status=Status.CANCELLED),
     ]
     feed = [
         flight(
@@ -1449,7 +1450,7 @@ def test_a_flighty_row_is_flagged_though_its_record_collapses_into_a_tripit_one(
 
 def test_a_record_that_does_not_say_false_outright_never_flags_a_row():
     """A blank ``Canceled`` cell reads as not cancelled, and states nothing."""
-    stored = [departed_flighty(status=STATUS_CANCELLED)]
+    stored = [departed_flighty(status=Status.CANCELLED)]
     blank = flighty_record("uuid-1", raw={"Canceled": ""})
     plan = reconcile(stored, [blank], [], NOW)
 

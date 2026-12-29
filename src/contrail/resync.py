@@ -20,7 +20,8 @@ from datetime import date, datetime
 
 from contrail.airports import today_at
 from contrail.models import FlightRecord
-from contrail.storage.local_csv import STATUS_CANCELLED, is_cancelled, row_key
+from contrail.schema import CABIN_KG_FIELDS, EmissionsSource, Status
+from contrail.storage.local_csv import is_cancelled, row_key
 
 # The fields a source is authoritative about, and may correct on every sync.
 FEED_FIELDS = (
@@ -62,10 +63,10 @@ IDENTITY_FIELDS = ("flight_date", "origin", "destination")
 
 # How good a figure is, so a transient miss can never downgrade a stored one.
 QUALITY = {
-    "exact": 3,
-    "typical_route_average": 2,
-    "no_data": 1,
-    "unparsed": 0,
+    EmissionsSource.EXACT: 3,
+    EmissionsSource.TYPICAL_ROUTE_AVERAGE: 2,
+    EmissionsSource.NO_DATA: 1,
+    EmissionsSource.UNPARSED: 0,
     "": 0,
 }
 
@@ -400,12 +401,9 @@ def upgradable(row: dict) -> bool:
     with a route average would be loss. Not a cancelled one either.
     """
     return (
-        row.get("emissions_source") == "unparsed"
+        row.get("emissions_source") == EmissionsSource.UNPARSED
         and not is_cancelled(row)
-        and not any(
-            (row.get(f"emissions_kg_{cabin}") or "").strip()
-            for cabin in ("first", "business", "premium_economy", "economy")
-        )
+        and not any((row.get(field) or "").strip() for field in CABIN_KG_FIELDS)
     )
 
 
@@ -421,4 +419,4 @@ def cancel(row: dict) -> dict:
     normalize; the per-cabin figures stay because TIM will never price a past
     flight again, so a wrong cancellation would otherwise destroy them for good.
     """
-    return {**row, "status": STATUS_CANCELLED}
+    return {**row, "status": Status.CANCELLED}

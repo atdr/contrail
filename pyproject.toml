@@ -31,6 +31,10 @@ dependencies = [
     # local calendar date TIM asks for. MIT, no dependencies, data bundled in
     # the wheel, so no network call and CI stays hermetic.
     "airportsdata>=20260902",
+    # The model of a flight log row in schema.py. Part of it is compiled, so a new
+    # Python version needs a release with wheels for it before contrail can
+    # support that version.
+    "pydantic>=2.14.4",
     # zoneinfo has no system tz database to read on Windows.
     "tzdata; sys_platform == 'win32'",
 ]

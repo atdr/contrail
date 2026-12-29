@@ -29,6 +29,7 @@ import requests
 from contrail.emissions.tim import rejects_key
 from contrail.models import EmissionsResult, FlightRecord
 from contrail.request_errors import describe
+from contrail.schema import EmissionsSource
 
 # The exact probe: Lufthansa LH400, Frankfurt to New York JFK. A daily,
 # scheduled, nonstop service that has kept that number for decades, which is
@@ -116,9 +117,9 @@ def _figure(result: EmissionsResult) -> str:
 
 def _endpoint(result: EmissionsResult, answered: list[str]) -> str:
     """Which endpoint a figure came from, as far as the provider's record shows."""
-    if result.method == "exact":
+    if result.method == EmissionsSource.EXACT:
         return DETAILED if DETAILED in answered else PLAIN
-    if result.method == "typical_route_average":
+    if result.method == EmissionsSource.TYPICAL_ROUTE_AVERAGE:
         return TYPICAL
     return "no endpoint"
 

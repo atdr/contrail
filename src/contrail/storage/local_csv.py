@@ -1,4 +1,4 @@
-"""CSV storage backend.
+"""CSV storage backend. The columns and their values are in ``contrail.schema``.
 
 Three schema decisions worth knowing:
 
@@ -24,46 +24,11 @@ from __future__ import annotations
 import contextlib
 import csv
 import os
+import re
 import tempfile
 from collections.abc import Sequence
 
-from contrail.models import CABIN_CLASSES
-
-CSV_FIELDS = [
-    "sync_timestamp",  # when the row was added (UTC ISO)
-    "source",  # importer id, e.g. "tripit_ical"
-    "source_id",  # importer-specific id
-    "also_seen_as",  # other sources' keys for this same flight, space-separated
-    "flight_date",  # YYYY-MM-DD departure date
-    "carrier_code",  # e.g. "UA" — as booked (the marketing carrier)
-    "flight_number",  # e.g. "523"
-    "operating_carrier_code",  # who actually flies it; differs on a codeshare
-    "operating_flight_number",  # blank when the source doesn't say
-    "carrier_icao_code",  # e.g. "UAL", if the source gives one
-    "origin",  # IATA code
-    "destination",  # IATA code
-    "departure_time",  # ISO 8601 in the origin's timezone; blank for all-day events
-    "arrival_time",  # ISO 8601 in the destination's timezone; blank when unstated
-    "status",  # blank = flown or booked; "cancelled" = dropped from the feed
-    "cabin_class_known",  # cabin the source reported, else blank
-    "aircraft_type",  # airframe as the source names it; TIM never names one
-    "flight_reason",  # business | leisure, if the source says
-    "emissions_source",  # exact | typical_route_average | unparsed | no_data
-    "model_version",  # full TIM version, e.g. 3.0.0+20260814
-    "emissions_data_source",  # TIM | EASA (`source` is taken by the importer id)
-    "contrails_impact",  # negligible | moderate | severe
-    "distance_km",
-    "aircraft_match",  # how well TIM matched an airframe; it never names one
-    "emissions_kg_first",
-    "emissions_kg_business",
-    "emissions_kg_premium_economy",
-    "emissions_kg_economy",
-    "emissions_kg_actual",  # the cabin flown if known, else economy
-    "raw_summary",  # original source text, for unparsed rows
-]
-
-# `status` values. Blank means an ordinary flight, booked or flown.
-STATUS_CANCELLED = "cancelled"
+from contrail.schema import CSV_FIELDS, PRICED_CABINS, Status, unrecognized
 
 # Columns that identify a pre-v0.1.0 CSV.
 LEGACY_ID_FIELD = "tripit_uid"
@@ -118,7 +83,7 @@ def extra_fields(rows: Sequence[dict]) -> list[str]:
 
 
 def is_cancelled(row: dict) -> bool:
-    return (row.get("status") or "").strip().lower() == STATUS_CANCELLED
+    return (row.get("status") or "").strip().lower() == Status.CANCELLED
 
 
 def actual_kg(row: dict) -> str:
@@ -134,11 +99,18 @@ def actual_kg(row: dict) -> str:
     if is_cancelled(row):
         return ""
     cabin = (row.get("cabin_class_known") or "").strip().lower()
-    if cabin in CABIN_CLASSES:
+    if cabin in PRICED_CABINS:
         value = row.get(f"emissions_kg_{cabin}", "")
         if value not in (None, ""):
             return value
     return row.get("emissions_kg_economy", "")
+
+
+def _first_line(last_line: int, row: dict) -> int:
+    """The line a row starts on. The reader knows only the one it ended on, and
+    ``raw_summary`` can hold line breaks."""
+    cells = [value for value in row.values() if isinstance(value, str)]
+    return last_line - sum(len(re.findall(r"\r\n|\r|\n", cell)) for cell in cells)
 
 
 class LocalCSVStorage:
@@ -148,18 +120,30 @@ class LocalCSVStorage:
 
     def __init__(self, path: str):
         self.path = path
+        # What the last load found that contrail does not recognize, each as a
+        # line to show. For the caller to print, because `sync --passport` loads
+        # the log twice and should say it once.
+        self.warnings: list[str] = []
 
     def load(self) -> list[dict]:
+        self.warnings = []
         if not os.path.exists(self.path):
             return []
+        rows = []
         with open(self.path, newline="", encoding="utf-8-sig") as f:
-            rows = list(csv.DictReader(f))
-        return [
-            migrate_legacy_row(row)
-            if is_legacy_row(row)
-            else {k: v for k, v in row.items() if k not in RETIRED_FIELDS}
-            for row in rows
-        ]
+            reader = csv.DictReader(f)
+            for raw in reader:
+                if is_legacy_row(raw):
+                    row = migrate_legacy_row(raw)
+                else:
+                    row = {k: v for k, v in raw.items() if k not in RETIRED_FIELDS}
+                rows.append(row)
+                self.warnings += [
+                    f"line {_first_line(reader.line_num, raw)}: "
+                    f"{found.column} is {found.value!r}, {found.expected}"
+                    for found in unrecognized(row)
+                ]
+        return rows
 
     def save(self, rows: Sequence[dict]) -> None:
         parent = os.path.dirname(os.path.abspath(self.path))

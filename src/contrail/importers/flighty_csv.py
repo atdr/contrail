@@ -40,15 +40,16 @@ from contrail.airlines import AirlineResolver
 from contrail.airports import timezone_for
 from contrail.importers import files
 from contrail.models import FlightRecord, UnparsedEvent
+from contrail.schema import CabinClass, EmissionsSource
 
 # Flighty's own spelling, mapped onto contrail's. PREMIUM_ECONOMY has not been
 # seen in an export but is the obvious fourth, and costs nothing to accept.
 CABIN_CLASSES = {
-    "ECONOMY": "economy",
-    "PREMIUM_ECONOMY": "premium_economy",
-    "PREMIUM ECONOMY": "premium_economy",
-    "BUSINESS": "business",
-    "FIRST": "first",
+    "ECONOMY": CabinClass.ECONOMY,
+    "PREMIUM_ECONOMY": CabinClass.PREMIUM_ECONOMY,
+    "PREMIUM ECONOMY": CabinClass.PREMIUM_ECONOMY,
+    "BUSINESS": CabinClass.BUSINESS,
+    "FIRST": CabinClass.FIRST,
     # PRIVATE is deliberately absent. TIM's per-cabin figures describe a seat on
     # a scheduled airliner and say nothing useful about a private charter, so the
     # honest answer is to leave the cabin unknown and let the row be corrected by
@@ -638,7 +639,10 @@ def migrate_carrier_codes(rows: list[dict]) -> tuple[list[dict], int]:
     migrated = []
     corrected = 0
     for row in rows:
-        if row.get("source") == FlightyCSVImporter.id and row.get("emissions_source") == "unparsed":
+        if (
+            row.get("source") == FlightyCSVImporter.id
+            and row.get("emissions_source") == EmissionsSource.UNPARSED
+        ):
             iata = resolver.resolve_icao(row.get("carrier_code"))
             if iata:
                 icao = row["carrier_code"].strip().upper()

@@ -187,8 +187,11 @@ Passport.panel = (() => {
   const SOURCES = {
     exact: ["Exact", 0, "Exact TIM estimate"],
     typical_route_average: ["Route avg", 1, "Typical route average"],
+    no_data: ["None", 2, "No estimate"],
+    unparsed: ["None", 2, "No estimate"],
   };
-  const source = (f) => SOURCES[f.emissionsSource] || ["None", 2, "No estimate"];
+  // A newer contrail may have written a kind this page does not know.
+  const source = (f) => SOURCES[f.emissionsSource] || SOURCES.no_data;
   const dash = "—";
   // Table figures to one fixed decimal, so a column of them lines up.
   const tenths = new Intl.NumberFormat(undefined, {

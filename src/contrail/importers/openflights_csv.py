@@ -43,19 +43,20 @@ from contrail.airports import timezone_for
 from contrail.config import warn
 from contrail.importers import files
 from contrail.models import FlightRecord, UnparsedEvent
+from contrail.schema import CabinClass, FlightReason
 
 CABIN_CLASSES = {
-    "F": "first",
-    "C": "business",
-    "P": "premium_economy",
-    "Y": "economy",
+    "F": CabinClass.FIRST,
+    "C": CabinClass.BUSINESS,
+    "P": CabinClass.PREMIUM_ECONOMY,
+    "Y": CabinClass.ECONOMY,
 }
 
 # B and L map onto contrail's two reasons. O (other) and C (crew) say nothing
 # either way, so they stay unknown.
 FLIGHT_REASONS = {
-    "B": "business",
-    "L": "leisure",
+    "B": FlightReason.BUSINESS,
+    "L": FlightReason.LEISURE,
 }
 
 SUMMARY_COLUMNS = ("Date", "Airline", "Flight_Number", "From", "To", "Class")

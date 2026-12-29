@@ -23,7 +23,8 @@ from contrail.passport import (
     render,
     scheduled_hours,
 )
-from contrail.storage.local_csv import CSV_FIELDS, STATUS_CANCELLED
+from contrail.schema import Status
+from contrail.storage.local_csv import CSV_FIELDS
 
 NOW = datetime(2026, 8, 14, 12, 0, tzinfo=UTC)
 DEPARTURE = "2026-03-04T20:30:00-05:00"
@@ -123,7 +124,7 @@ def test_a_duration_no_flight_has_is_refused(hours):
 
 def test_a_cancelled_flight_is_not_in_the_dashboard():
     """It counts towards no total in the CSV either — see `actual_kg`."""
-    assert build_data([row(status=STATUS_CANCELLED)], NOW)["flights"] == []
+    assert build_data([row(status=Status.CANCELLED)], NOW)["flights"] == []
 
 
 def test_a_flight_with_no_stated_cabin_is_marked_as_assumed():
