@@ -266,6 +266,11 @@ def test_an_airport_s_city_is_added_only_where_its_name_leaves_it_out(
         # A bracket that is no province code stays.
         ("CGN", "Cologne Bonn Airport, Köln (Cologne)"),
         ("LHR", "London Heathrow Airport"),
+        # "Manchester, Greater Manchester" and "Sandefjord(Torp)" add nothing.
+        ("MAN", "Manchester Airport"),
+        ("TRF", "Sandefjord Airport, Torp"),
+        # The comma inside these brackets starts no region.
+        ("CDG", "Charles de Gaulle International Airport, Paris (Roissy-en-France, Val-d'Oise)"),
     ],
 )
 def test_an_airport_is_named_in_english_with_the_local_spelling(code, shown):

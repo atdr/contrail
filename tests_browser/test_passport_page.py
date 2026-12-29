@@ -3021,7 +3021,7 @@ def test_a_domestic_flight_gives_all_of_its_co2e_to_its_one_country(open_passpor
 
     assert shares(ranking_rows(page, "airports")) == {
         LHR: 50.0,
-        "MAN · Manchester Airport, Manchester, Greater Manchester": 50.0,
+        "MAN · Manchester Airport": 50.0,
     }
     page.keyboard.press("Escape")
 

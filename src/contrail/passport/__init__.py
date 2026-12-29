@@ -62,14 +62,22 @@ _PLAIN = str.maketrans(
 )
 # Italy's province code, which OurAirports puts after some cities: "(TO)".
 _PROVINCE = re.compile(r"\s*\([A-Z]{2}\)$")
+# A region after a city: "Manchester, Greater Manchester". A comma inside
+# brackets starts no region.
+_REGION = re.compile(r",(?![^(]*\)).*$")
 
 
 def _words(text: str) -> str:
-    """Lower case words alone, without accents or punctuation, each between
-    spaces, so one text can be looked for in another whole word by whole word."""
+    """Lower case words alone, without accents or punctuation."""
     decomposed = unicodedata.normalize("NFD", text.casefold())
     plain = "".join(letter for letter in decomposed if not unicodedata.combining(letter))
     return " ".join(["", *re.findall(r"[^\W_]+", plain.translate(_PLAIN)), ""])
+
+
+def _says(text: str, city: str) -> bool:
+    """Whether a text holds every word of a city, leaving out any region after
+    it, so "Oslo Airport, Gardermoen" says "Oslo (Gardermoen)"."""
+    return set(_words(_REGION.sub("", city)).split()) <= set(_words(text).split())
 
 
 def _airport_name(iata: str, entry: dict) -> str | None:
@@ -90,7 +98,7 @@ def _airport_name(iata: str, entry: dict) -> str | None:
         shown = (entry.get("name") or "").strip()
         cities = (local_city,)
     for city in cities:
-        if city and _words(city) not in _words(shown):
+        if city and not _says(shown, city):
             shown = f"{shown}, {city}" if shown else city
     return shown or None
 
