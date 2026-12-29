@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.15.0](https://github.com/atdr/contrail/compare/v0.14.0...v0.15.0) (2026-12-29)
+
+
+### Features
+
+* **passport:** name airports in English, with the local city spelling ([#221](https://github.com/atdr/contrail/issues/221)) ([87c5bd3](https://github.com/atdr/contrail/commit/87c5bd3f71aefab33d43bfd6332d53cbec9a1813))
+* **passport:** narrow the flight search with operators such as airline: and from: ([#215](https://github.com/atdr/contrail/issues/215)) ([c8aa369](https://github.com/atdr/contrail/commit/c8aa369d2b55a9058498359a48379d5809934243))
+* **passport:** print on about four pages, in light colours, with nothing clipped ([#208](https://github.com/atdr/contrail/issues/208)) ([9f01148](https://github.com/atdr/contrail/commit/9f0114853d4db19d7ea69209495d3282154c49aa))
+* **passport:** reach every ranking bar by keyboard, and draw the bars as wide as their card ([#206](https://github.com/atdr/contrail/issues/206)) ([ada412c](https://github.com/atdr/contrail/commit/ada412c73746eb25c9a11b6efe7fd3ad340b6177))
+* **passport:** show a bar's share of CO2e and averages in its flight panel ([#207](https://github.com/atdr/contrail/issues/207)) ([7e8b00f](https://github.com/atdr/contrail/commit/7e8b00f4b00e95cfd2a1c0c8ff50c49891dc7331))
+* **passport:** show airport names beside their codes and search by them ([#205](https://github.com/atdr/contrail/issues/205)) ([6a28952](https://github.com/atdr/contrail/commit/6a28952b2b330481c68c4dfd45ea028a346354f2))
+* **passport:** show the last 12 months, compared with the 12 before ([#201](https://github.com/atdr/contrail/issues/201)) ([a390fad](https://github.com/atdr/contrail/commit/a390fadb3edc3f87d1b04aa392e146af66bcb58d))
+* **storage:** warn about values in the flight log that contrail does not recognize ([#220](https://github.com/atdr/contrail/issues/220)) ([b5c8770](https://github.com/atdr/contrail/commit/b5c8770340c41152607b3a383d56ca639ad3d32a))
+
+
+### Bug Fixes
+
+* **passport:** keep the page readable in browsers without light-dark() ([#203](https://github.com/atdr/contrail/issues/203)) ([c12beb4](https://github.com/atdr/contrail/commit/c12beb4a18992fe05fd48f445d21bd78c105b3f3))
+
+
+### Performance Improvements
+
+* **passport:** cut the page's flight data by over a quarter ([#204](https://github.com/atdr/contrail/issues/204)) ([3890914](https://github.com/atdr/contrail/commit/3890914ee4d654c6addb2104ddf5022b99e1552a))
+
+
+### Documentation
+
+* say when contrail-gh gets its version tag ([#210](https://github.com/atdr/contrail/issues/210)) ([b8c9efd](https://github.com/atdr/contrail/commit/b8c9efd7961cde27e4367272e0de6f7097a6a1af))
+
 ## [0.14.0](https://github.com/atdr/contrail/compare/v0.13.0...v0.14.0) (2026-12-28)
 
 
