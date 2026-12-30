@@ -202,7 +202,8 @@ Passport.panel = (() => {
   // The table's columns. `value` is what a column sorts by, null last in
   // either direction; `first` the direction a first click sorts it;
   // `orders` names each direction for the phone's sort select, which is
-  // built from this table so it offers every order the headings can.
+  // built from this table so it offers every order the headings can;
+  // `tie` is what equal values sort by, in the same direction.
   const COLUMNS = [
     {
       key: "date",
@@ -210,6 +211,9 @@ Passport.panel = (() => {
       first: "descending",
       orders: { descending: "Newest first", ascending: "Oldest first" },
       value: (f) => f.date,
+      // The instant, not the wall time: two legs of one day can leave from
+      // different time zones.
+      tie: (f) => (f.departure ? Date.parse(f.departure) : null),
       text: (f) => (f.date ? formatDate(f.date) : "Date unknown"),
     },
     {
@@ -379,14 +383,15 @@ Passport.panel = (() => {
   const missing = (value) => value === null || value === undefined;
   function compare(column, direction) {
     const sign = direction === "ascending" ? 1 : -1;
-    return (a, b) => {
-      const left = column.value(a);
-      const right = column.value(b);
+    const order = (left, right) => {
       if (missing(left)) return missing(right) ? 0 : 1;
       if (missing(right)) return -1;
       if (typeof left === "number") return sign * (left - right);
       return sign * String(left).localeCompare(String(right));
     };
+    return (a, b) =>
+      order(column.value(a), column.value(b)) ||
+      (column.tie ? order(column.tie(a), column.tie(b)) : 0);
   }
 
   const element = (tag, className = "", text = "") => {
