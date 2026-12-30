@@ -1056,8 +1056,11 @@ def test_the_year_arrows_jump_when_reduced_motion_is_requested(open_passport, pa
       document.getElementById(id).click();
       return nav.scrollLeft - before;
     }"""
+    page.evaluate("""() => document.getElementById("periods").addEventListener(
+      "scrollend", () => { window.scrollEnded = true }, { once: true })""")
     assert page.evaluate(click, "period-older") == 0
-    page.wait_for_function("() => !document.getElementById('period-newer').disabled")
+    # To its end: a smooth scroll still under way can undo the reset below.
+    page.wait_for_function("() => window.scrollEnded")
 
     page.emulate_media(reduced_motion="reduce")
     page.evaluate("() => { document.getElementById('periods').scrollLeft = 0 }")
