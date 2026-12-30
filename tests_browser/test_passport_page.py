@@ -2318,6 +2318,25 @@ def test_a_long_airport_name_fits_a_320px_phone(open_passport, page, monkeypatch
     assert sideways_scroll(page) <= 0
 
 
+def test_flights_on_one_day_are_listed_in_the_order_they_left(open_passport):
+    """They kept the log's order whichever way the dates were sorted. The
+    second flight leaves at an earlier time on the clock than the first, but
+    after it, so it is the instant that has to be compared."""
+    day = {"flight_date": "2026-04-06"}
+    page = open_passport(
+        [
+            row(**day, origin="LHR", destination="CDG"),  # no time: last either way
+            row(**day, origin="AKL", destination="HNL", departure_time="2026-04-06T20:00:00+12:00"),
+            row(**day, origin="HNL", destination="OGG", departure_time="2026-04-06T09:00:00-10:00"),
+        ]
+    )
+    page.locator("#flight-count").click()
+    routes = page.locator("#flight-panel-rows .cell-route")
+    expect(routes).to_have_text(["HNL → OGG", "AKL → HNL", "LHR → CDG"])
+    page.locator("#flight-panel-head th[data-sort=date] button").click()
+    expect(routes).to_have_text(["AKL → HNL", "HNL → OGG", "LHR → CDG"])
+
+
 def test_the_phone_sort_select_offers_every_header_order(open_passport, page):
     """The phone's select offered seven orders, missing Flight, Cabin and
     Estimate and most reverse directions, so after a header sort on a wide
