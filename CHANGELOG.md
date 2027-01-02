@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/atdr/contrail/compare/v0.15.0...v0.15.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **passport:** order flights on the same day by departure time ([#223](https://github.com/atdr/contrail/issues/223)) ([93426c7](https://github.com/atdr/contrail/commit/93426c721899f44f24b015972bf755165f904ca3))
+
 ## [0.15.0](https://github.com/atdr/contrail/compare/v0.14.0...v0.15.0) (2026-12-29)
 
 
